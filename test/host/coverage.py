@@ -4,7 +4,7 @@
 gcov JSON for every .gcda in out/, merged per source file (a source compiled into several test
 binaries counts a line as covered if any of them ran it). Firmware sources are components/, main/
 and bootloader_components/; the ones no host test compiles are listed as untested. Third-party code
-(external/) and the tests themselves are not counted.
+(external/, managed_components/: LVGL, esp_lvgl_port) and the tests themselves are not counted.
 
 Outputs: table on stdout, out/coverage/summary.md, out/coverage/coverage.json.
 """

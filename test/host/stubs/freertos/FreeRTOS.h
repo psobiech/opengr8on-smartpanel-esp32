@@ -11,3 +11,5 @@ typedef unsigned UBaseType_t;
 #define pdFAIL               pdFALSE
 #define portMAX_DELAY        0xffffffffu
 #define configMAX_PRIORITIES 25
+#define portTICK_PERIOD_MS   1
+#define pdMS_TO_TICKS(milliseconds) ((TickType_t)(milliseconds))

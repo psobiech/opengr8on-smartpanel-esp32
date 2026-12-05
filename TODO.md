@@ -73,11 +73,23 @@ is tested on.
   status replies; no lost address on other modules during a panel reset (TX low time on a scope /
   logic analyser)
 
-### 2. Display and UI
+### 2. Display and UI — in progress
 
-- RGB panel (`esp_lcd_new_rgb_panel`), two framebuffers in PSRAM, bounce buffer in internal RAM,
-  `esp_lvgl_port` with tearing avoidance. Timing from the Waveshare demo (expected: PCLK 16 MHz,
-  HSYNC/VSYNC pulse 4, porches 8/8, `pclk_active_neg`) — verify.
+Status: CH422G, RGB panel / LVGL bring-up and the UI model written; host tests and `idf.py build`
+pass (`dependencies.lock` pins LVGL / esp_lvgl_port); not yet checked on the board.
+
+- [x] RGB panel (`main/display.c`, `esp_lcd_new_rgb_panel`), two framebuffers in PSRAM, bounce buffer
+  in internal RAM, `esp_lvgl_port` with tearing avoidance (LVGL task on core 1), backlight after the
+  first frames; `test_display.c`. Managed components: `main/idf_component.yml`. Timing from the
+  Waveshare demo (PCLK 16 MHz, HSYNC/VSYNC pulse 4, porches 8/8, `pclk_active_neg`) — verify.
+- [ ] check on the board (after `rm sdkconfig`: the LCD options in `sdkconfig.defaults` apply):
+  backlight on with the LVGL default screen, steady (no shift / flicker / wrong colours), no
+  `E main: board IO` / `E main: display` in the log, the CLU still polls the panel; CH422G mode
+  write before the levels works (touch / LCD out of reset).
+- [x] UI model (`main/ui_model.c`, `test_ui_model.c`): the panel state the screen shows, taken under the
+  panel lock; labels as UTF-8 for the LVGL font.
+- [ ] UI (`main/ui.c`, LVGL) drawing the model; host test with LVGL compiled from
+  `managed_components/` (not counted in the coverage).
 - [x] `CH422G` driver (`main/ch422g.c` over `i2c_master`, `test_ch422g.c`): backlight, LCD reset,
   touch reset, SD CS; at boot touch / LCD out of reset, backlight off, SD CS low; an I2C error is
   logged, the TFBUS module keeps running. Why not `esp_io_expander_ch422g`: two I2C writes do not

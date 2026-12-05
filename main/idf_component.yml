@@ -1,0 +1,7 @@
+# Managed components (downloaded to managed_components/ by idf.py, pinned in dependencies.lock).
+dependencies:
+  idf: ">=6.1"
+  # UI library (TODO.md step 2: LVGL v9)
+  lvgl/lvgl: "^9.2.0"
+  # LVGL task, tick, RGB panel glue with tear-free double buffering (main/display.c)
+  espressif/esp_lvgl_port: "^2.4.0"

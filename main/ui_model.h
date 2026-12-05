@@ -1,0 +1,47 @@
+// What the screen shows, taken from the panel core in one go (with the panel lock held) so the UI
+// draws it without the lock. Two models compare equal with memcmp() exactly when the screen would
+// look the same (ui_model_take() clears the whole struct first).
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "panel_core.h"
+
+// A 16-byte label is UTF-8 here: a Latin-1 byte becomes 2 bytes
+#define UI_LABEL_BYTES (2 * 16 + 1)
+// Last poll within this time: the CLU link counts as online
+#define UI_ONLINE_POLL_US 2000000
+
+typedef enum {
+    UI_LINK_WAITING = 0, // not addressed: waiting for the CLU
+    UI_LINK_ADDRESSED,   // addressed, no poll lately
+    UI_LINK_ONLINE,      // polled within UI_ONLINE_POLL_US
+} ui_link_t;
+
+typedef struct {
+    char label[UI_LABEL_BYTES]; // valid UTF-8 (see ui_model_label)
+    char icon[17];              // IconA / IconB file name for the button state, "" = none
+    led_state_t led;            // flash phase resolved: LEDS_OFF, LEDS_GREEN or LEDS_RED
+    bool locate;                // ButtonsLEDMode 1: dim location LED while the LED is off
+    bool pressed;
+} ui_slot_model_t;
+
+typedef struct {
+    ui_slot_model_t slot[PANEL_SLOTS]; // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
+    uint8_t page;                      // 1..PANEL_PAGES
+    ui_link_t link;
+    uint8_t address;
+    uint32_t serial_number;
+    bool has_temperature;
+    int16_t temperature_deci; // 0.1 C
+    uint8_t oled[OLED_W * OLED_H / 8]; // shown OLED content, 1 bpp, row-major, MSB = leftmost
+} ui_model_t;
+
+// Panel lock held.
+void ui_model_take(ui_model_t *model, const panel_t *panel, uint64_t now_us);
+
+// Label bytes from the CLU as UTF-8 for the UI font: valid 2- and 3-byte UTF-8 is kept, any other
+// byte >= 0x80 is Latin-1 (as panel_to_ascii reads it); 0x7f (the panel font's degree) becomes
+// U+00B0. Code points the font lacks become '?': it has ASCII, Latin-1 and the Polish letters.
+void ui_model_label(char destination[UI_LABEL_BYTES], const char *source);

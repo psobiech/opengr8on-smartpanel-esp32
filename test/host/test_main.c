@@ -1,7 +1,8 @@
 // Host tests for the firmware entry point (main/main.c, included for its static functions) with the
 // real panel core: serial number (menuconfig or derived from the MAC), start-up order, console
-// lines, board IO (I2C bus, CH422G levels), core log levels. The bus (main/panel_bus.c) and the
-// expander driver (main/ch422g.c) are faked: test_bus.c and test_ch422g.c cover them.
+// lines, board IO (I2C bus, CH422G levels), display start, core log levels. The bus
+// (main/panel_bus.c), the expander driver (main/ch422g.c) and the display (main/display.c) are
+// faked: their own tests cover them.
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -28,6 +29,7 @@ static char s_logs[2048];
 static i2c_master_bus_config_t s_bus_config;
 static esp_err_t s_bus_result = ESP_OK;
 static esp_err_t s_expander_result = ESP_OK;
+static esp_err_t s_display_result = ESP_OK;
 static i2c_master_bus_handle_t s_expander_bus;
 static uint8_t s_expander_outputs;
 
@@ -35,7 +37,7 @@ static void test_serial_number_from_menuconfig(void);
 static void test_serial_number_from_mac(void);
 static void test_derived_serial_numbers_in_block(void);
 static void test_app_main(void);
-static void test_board_io_errors(void);
+static void test_start_up_errors(void);
 static void test_core_log_levels(void);
 static void check(const char *name, int condition);
 
@@ -45,7 +47,7 @@ int main(void)
     test_serial_number_from_mac();
     test_derived_serial_numbers_in_block();
     test_app_main();
-    test_board_io_errors();
+    test_start_up_errors();
     test_core_log_levels();
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
@@ -93,8 +95,8 @@ static void test_app_main(void)
     s_calls[0] = '\0';
     s_logs[0] = '\0';
     app_main();
-    check("app_main: bus held idle first, then lock, bus started, then the board IO",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; ") == 0);
+    check("app_main: bus held idle first, then lock, bus started, board IO, then the display",
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ") == 0);
     check("app_main: board I2C on port 0, SDA 8, SCL 9, pull-ups",
           s_bus_config.i2c_port == 0 && s_bus_config.sda_io_num == 8 && s_bus_config.scl_io_num == 9 &&
               s_bus_config.flags.enable_internal_pullup);
@@ -111,25 +113,35 @@ static void test_app_main(void)
           strstr(s_logs, "I main: OM.LUA: mm_252045111 = OBJECT:new(2, 0x0f05e737, 0x03, \"0f05e737\")\n") != NULL);
 }
 
-// Logged, not fatal: the TFBUS module keeps running headless.
-static void test_board_io_errors(void)
+// Logged, not fatal: the TFBUS module keeps running headless; no display without the expander.
+static void test_start_up_errors(void)
 {
     s_calls[0] = '\0';
     s_logs[0] = '\0';
     s_bus_result = ESP_FAIL;
-    board_io_start();
-    check("board IO: I2C bus error logged, expander not touched",
-          strcmp(s_calls, "i2c; ") == 0 && strcmp(s_logs, "E main: board IO (I2C, CH422G): ESP_FAIL\n") == 0);
+    app_main();
+    check("I2C bus error: logged, no expander, no display",
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ") == 0 &&
+              strstr(s_logs, "E main: board IO (I2C, CH422G): ESP_FAIL\n") != NULL);
     s_bus_result = ESP_OK;
 
     s_calls[0] = '\0';
     s_logs[0] = '\0';
     s_expander_result = ESP_ERR_TIMEOUT;
-    board_io_start();
-    check("board IO: expander error logged",
-          strcmp(s_calls, "i2c; ch422g; ") == 0 &&
-              strcmp(s_logs, "E main: board IO (I2C, CH422G): ESP_ERR_TIMEOUT\n") == 0);
+    app_main();
+    check("expander error: logged, no display",
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; ") == 0 &&
+              strstr(s_logs, "E main: board IO (I2C, CH422G): ESP_ERR_TIMEOUT\n") != NULL);
     s_expander_result = ESP_OK;
+
+    s_calls[0] = '\0';
+    s_logs[0] = '\0';
+    s_display_result = ESP_FAIL;
+    app_main();
+    check("display error: logged",
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ") == 0 &&
+              strstr(s_logs, "E main: display: ESP_FAIL\n") != NULL && strstr(s_logs, "board IO") == NULL);
+    s_display_result = ESP_OK;
 }
 
 static void test_core_log_levels(void)
@@ -184,6 +196,12 @@ esp_err_t ch422g_init(i2c_master_bus_handle_t bus, uint8_t outputs)
     s_expander_bus = bus;
     s_expander_outputs = outputs;
     return s_expander_result;
+}
+
+esp_err_t display_start(void)
+{
+    strcat(s_calls, "display; ");
+    return s_display_result;
 }
 
 esp_err_t esp_efuse_mac_get_default(uint8_t *mac)

@@ -20,3 +20,12 @@ CONFIG_FREERTOS_HZ=1000
 # current task's stack (overflow -> panic + reboot instead of silent corruption).
 CONFIG_COMPILER_STACK_CHECK_MODE_NORM=y
 CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+
+# RGB LCD (main/display.c). Code and read-only data run from PSRAM, so a flash write (OTA, NVS)
+# does not stall the scan-out (TODO.md step 2: RGB drift); 64-byte data cache lines for the
+# frame buffer reads; the DMA restarts every VBlank, so an underrun never shifts the picture
+# for good.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=y

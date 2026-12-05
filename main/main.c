@@ -5,10 +5,12 @@
 // glue; so far the panel runs headless (TODO.md step 1):
 //   panel_bus.c -> RS485 RX, panel_tick(), replies after the bus turnaround
 //   ch422g.c    -> IO expander on the I2C bus: touch / LCD reset, backlight, SD CS
+//   display.c   -> RGB LCD and LVGL (core 1)
 #include <stddef.h>
 #include <stdint.h>
 
 #include "ch422g.h"
+#include "display.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
@@ -38,7 +40,7 @@ static const char *TAG = "main";
 static panel_t s_panel;
 
 static uint32_t panel_serial_number(void);
-static void board_io_start(void);
+static esp_err_t board_io_start(void);
 static void on_panel_log(panel_log_level_t level, const char *message, void *context);
 
 void app_main(void)
@@ -54,7 +56,14 @@ void app_main(void)
     ESP_LOGI(TAG, "OM.LUA: mm_%lu = OBJECT:new(2, 0x%08lx, 0x03, \"%08lx\")", (unsigned long)s_panel.serial_number,
              (unsigned long)s_panel.serial_number, (unsigned long)s_panel.serial_number);
     panel_bus_start(&s_panel, panel_lock);
-    board_io_start(); // after the bus: the panel answers the CLU whatever happens on the I2C bus
+    // After the bus: the panel answers the CLU whatever happens on the I2C bus or the display. A
+    // failure is logged, not fatal: the TFBUS module keeps working headless.
+    if (board_io_start() == ESP_OK) {
+        esp_err_t result = display_start();
+        if (result != ESP_OK) {
+            ESP_LOGE(TAG, "display: %s", esp_err_to_name(result));
+        }
+    }
 }
 
 // CONFIG_PANEL_SN, else an FNV-1a hash of the factory MAC address in the derived SN block.
@@ -72,8 +81,7 @@ static uint32_t panel_serial_number(void)
     return PANEL_SN_PREFIX | DERIVED_SN_BLOCK | (hash & DERIVED_SN_MASK);
 }
 
-// An I2C / expander failure is logged, not fatal: the TFBUS module keeps working headless.
-static void board_io_start(void)
+static esp_err_t board_io_start(void)
 {
     const i2c_master_bus_config_t bus_config = {
         .i2c_port = BOARD_I2C_PORT,
@@ -91,6 +99,7 @@ static void board_io_start(void)
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "board IO (I2C, CH422G): %s", esp_err_to_name(result));
     }
+    return result;
 }
 
 // Core log lines (addressing, unhandled frames, ...). Called with the panel lock held, from the bus task.
