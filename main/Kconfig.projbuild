@@ -1,0 +1,11 @@
+menu "Smart panel"
+
+    config PANEL_SN
+        hex "Serial number (0 = derived from the MAC address)"
+        default 0x0
+        help
+            TFBUS serial number of the panel. 0: derived from the factory MAC address, in
+            0x0f05e000..0x0f05efff (away from real panels, 0x0f057bxx, and from the RP2350
+            panels, 0x0f05f000..0x0f05ffff).
+
+endmenu

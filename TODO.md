@@ -1,0 +1,184 @@
+# opengr8on-smartpanel-esp32 — implementation plan
+
+Grenton **SMART_PANEL_FM_4** emulator (TFBUS module) for the
+[Waveshare ESP32-S3-Touch-LCD-4.3](https://docs.waveshare.com/ESP32-S3-Touch-LCD-4.3), the ESP32
+sibling of [opengr8on-smartpanel-rp2350](../opengr8on-smartpanel-rp2350).
+Use /home/sobiechp/Praca/own/opengr8on-clu-esp32 as an example of ESP32 project.
+
+Goal: **feature parity** with the RP2350 panel (its `FEATURES.md`), not a replica of its code or
+look. ESP32-only code: nothing here has to stay portable. Where this board lacks hardware (IMU,
+buzzer, backlight PWM) the feature is replaced or dropped, as listed below.
+
+## Board (from the Waveshare docs; verify against the schematic / demo package)
+
+| Function | Pins / part |
+|---|---|
+| SoC | ESP32-S3-WROOM-1-N16R8: 16 MB flash (QIO), 8 MB octal PSRAM |
+| LCD | 800×480 IPS, ST7262, 16-bit RGB565 parallel: DE 5, VSYNC 3, HSYNC 46, PCLK 7; R3..R7 1, 2, 42, 41, 40; G2..G7 39, 0, 45, 48, 47, 21; B3..B7 14, 38, 18, 17, 10. No command interface (pure RGB). |
+| Touch | GT911, I2C SDA 8 / SCL 9, INT 4, RST on CH422G EXIO1 |
+| IO expander | CH422G on the same I2C: EXIO1 touch reset, EXIO2 backlight enable (on/off only), EXIO3 LCD reset (Waveshare demo), EXIO4 SD CS, EXIO5 USB / CAN select |
+| RS485 | SP3485, automatic direction (no DE pin), TX 15, RX 16, termination switch |
+| SD card | SPI MOSI 11, SCK 12, MISO 13, CS on CH422G EXIO4 |
+| USB | CH343P USB-UART (console, flashing); native USB on GPIO 19/20 shared with CAN (EXIO5) |
+| Other | PCF85063A RTC, CAN (TJA1051, GPIO 19/20), I2C header (HY2.0 4P), ADC sensor header, Li-ion charger |
+
+Missing compared with the RP2350-Touch-LCD-4: IMU (QMI8658: temperature, tap wake), buzzer,
+backlight PWM.
+
+## Decisions
+
+- **ESP-IDF v6.1.1, C** — same toolchain and conventions as opengr8on-clu-esp32.
+- **TFBUS logic copied from smartpanel-rp2350** (`core/panel_core.c` at c0e0987 →
+  `components/panel_core`). Why: the protocol behaviour is the part that must match (checked against a
+  real CLU and bus captures); rewriting it would only re-learn the same details. Why a copy, not a
+  submodule: the code is ESP32-only from here on and may change freely (e.g. ESP-IDF logging);
+  protocol fixes are ported between the projects by hand.
+- **UI on LVGL v9** (`esp_lvgl_port`), designed for 800×480, not the RP2350 renderer. Why: the RP2350
+  renderer exists because of its memory and PIO scan-out limits; on the ESP32-S3 with 8 MB PSRAM LVGL
+  is the supported path and gives anti-aliased fonts with Polish letters (the RP2350 panel shows ASCII
+  only), PNG decoding, a file system layer and partial redraws. Cost: ~300 KB of flash (16 MB here).
+- **No Wi-Fi / BLE by default.** The panel is a TFBUS module: network adds configuration and attack
+  surface. Revisit only for an optional feature (see "Not planned").
+- **Serial numbers 0x0f05e000..0x0f05efff** (from the MAC address, or set in menuconfig). Why: away
+  from real panels (0x0f057bxx) and from the RP2350 panels (0x0f05f000..0x0f05ffff), so an ESP32 and an
+  RP2350 panel on one bus never get the same derived SN.
+- **Options in menuconfig (Kconfig)**, the ESP-IDF equivalent of the RP2350 CMake options.
+- **One board, no CMake presets yet.** `idf.py build` with `sdkconfig.defaults`; presets (like the
+  CLU) when a second board is added.
+
+## Steps
+
+### 1. Headless TFBUS module — done
+
+A panel the CLU can discover, address and poll, without display or touch: the base everything else
+is tested on.
+
+- [x] repository: `AGENTS.md`, `TODO.md`, `LICENSE.txt` (AGPLv3, as the sibling projects), `.gitignore`
+- [x] ESP-IDF project: `CMakeLists.txt`, `sdkconfig.defaults` (N16R8, octal PSRAM 80 MHz, 1 kHz
+  tick), `partitions.csv` (2 × 4 MB OTA slots: step 7 needs them; changing the table later means a
+  USB reflash)
+- [x] `components/panel_core`: the RP2350 core, copied
+- [x] RS485 TX held high from the bootloader (`bootloader_components/rs485_idle`) and again first in
+  `app_main`. Why: the auto-direction transceiver drives the bus while TX is low; real Grenton
+  modules drop their address on that (RP2350 README, "Magistrala"). Why the bootloader: the ROM
+  loader, bootloader and PSRAM init take ~0.3 s before `app_main`. OTA does not update the
+  bootloader: a USB flash installs it.
+- [x] `main/panel_bus.c`: UART1 115200 8N1 in plain UART mode (no DE), RX events after 3 symbols of
+  silence → `panel_rx()`, `panel_tick()` every 1 ms, replies 800 µs after the request (the ESP32
+  CLU still holds DE before that), UART errors counted and the buffer dropped on overflow, stats
+  every 5 s (`I (…) rs485: …`). Own echo (if the transceiver echoes) is ignored by the core
+  (destination 0x00).
+- [x] `main/main.c`: SN, `OM.LUA` line on the console, core log → `ESP_LOG` (tag `tfbus`)
+- [x] build, flash, check on the ESP32 CLU and a real CLU: DISCOVER, ADDR_ASSIGN, polls, button-less
+  status replies; no lost address on other modules during a panel reset (TX low time on a scope /
+  logic analyser)
+
+### 2. Display and UI
+
+- RGB panel (`esp_lcd_new_rgb_panel`), two framebuffers in PSRAM, bounce buffer in internal RAM,
+  `esp_lvgl_port` with tearing avoidance. Timing from the Waveshare demo (expected: PCLK 16 MHz,
+  HSYNC/VSYNC pulse 4, porches 8/8, `pclk_active_neg`) — verify.
+- `CH422G` driver (~40 lines over `i2c_master`): backlight, LCD reset, touch reset, SD CS. Why not
+  `esp_io_expander_ch422g`: two I2C writes do not need a dependency.
+- Screen, features as on the RP2350 panel, layout for 800×480:
+  - 4 button fields (quadrants) with label, LED (green / red / off, ShowOK / ShowError flash 2 s,
+    location LED in ButtonsLEDMode 1, green for a bistable ON), press highlight,
+  - 128×64 "OLED" from `panel_oled_pixel()` (3× scaled canvas, dot-matrix look): PrintText,
+    Draw / DisplayContent, ClearScreen, `! TIMEOUT !`, gesture text,
+  - page dots, status bar: CLU link (online / addressed / waiting), address or SN, temperature.
+- Redraw on `panel_t.version` change and LED flash phases, ≤ 25 fps.
+- Polish letters: LVGL font with the Polish glyphs and `°`; the core's ASCII transliteration stays
+  only for the 5×7 OLED font.
+- Display / LVGL task on core 1, TFBUS task on core 0. Known ESP32-S3 risk: RGB drift while flash is
+  written (OTA, NVS) — `CONFIG_SPIRAM_XIP_FROM_PSRAM`, or display off during the write.
+
+### 3. Touch
+
+- GT911 over `i2c_master` (address 0x5D: INT low during the CH422G reset), read at 100 Hz or on INT;
+  `esp_lcd_touch_gt911` if it exposes the track id per point, else an own reader. GT911 touch / leave
+  level rewritten only when different (60 / 40, menuconfig).
+- Finger handling as on the RP2350 panel, ESP32-only code: up to 5 fingers, a finger keeps the field
+  it started on, press after 80 ms without moving or on release (short tap), drag > 24 px is not a
+  press (cancels one), swipe > 80 px → `panel_gesture()` (left / right flip the page in
+  PageControlMode 1), the middle of the OLED takes swipes only, release debounce 40 ms, stale
+  reports 150 ms. Not through LVGL input: it handles one pointer, the panel needs per-field
+  multi-touch.
+
+### 4. Display sleep
+
+- After ProximityTimeout (core `display_on`): dim, then blank 10 s later; wake on touch or
+  `SwitchOnDisplay`, the waking touch on a blank display is swallowed.
+- Backlight is on/off only (CH422G EXIO2): dim = a semi-transparent black layer over the UI (still
+  readable, buttons work); blank = backlight off. Why not PWM: no PWM line to the backlight converter
+  on this board revision.
+- Pixel shift while dimmed / blank (1 px around a ±2 px square, at most every 2 min): screen content
+  offset.
+- No tap wake: no IMU (see step 10 for a proximity sensor).
+
+### 5. Temperature
+
+- ESP32-S3 internal sensor (`driver/temperature_sensor.h`), 1 s, median of 5, -30..85 °C, offset in
+  menuconfig. Why: the only sensor on the board. Weakness: it measures the die (load, backlight
+  heat); step 10 adds an external sensor option.
+
+### 6. Button icons from the SD card
+
+- SD over SPI (`sdspi`), CS held low by the CH422G (only device on that bus; verify card init with a
+  permanently low CS — the Waveshare demo does it), FatFS from ESP-IDF, mounted at boot, retried
+  every 30 s while an icon is missing.
+- `/icons/<name>.png` through LVGL's PNG decoder; IconB while a bistable button is ON, else IconA;
+  `~name` = negative (colours inverted after decoding, alpha kept); up to 96×96, shown ≤ 64×64.
+  Cache in PSRAM (more than the RP2350's 5 icons).
+
+### 7. Firmware update from the SD card
+
+- `smartpanel.bin` in the card root → `esp_ota_*` into the other slot, renamed `.done`, reboot;
+  `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, image marked valid after 5 s of main loop (parity with the
+  RP2350 TBYB flow), status dot pink until then.
+- RS485 TX stays high during the write; display off during flash writes (RGB drift).
+
+### 8. Buzzer
+
+- None on the board: `Beep` and the key click are logged only. Optional: menuconfig GPIO for an
+  external passive buzzer (LEDC PWM, 30–5700 Hz, volume 0–16, BuzzerValue). Why optional: extra
+  hardware.
+
+### 9. Diagnostics, options, tests, CI
+
+- Log tags as the RP2350 panel (`tfbus`, `rs485`, `icons`, `update`, `loop`); longest main-loop step
+  reported when ≥ 20 ms.
+- Menuconfig: serial number (done), dim level, blank on/off, touch / leave level, temperature offset.
+- Host tests: `test/host/test_panel.c` for `components/panel_core` (done, copied from RP2350; CLU
+  parser from the `external/clu-esp32` submodule). Still to come, together with their code: bus task
+  timing (`main/panel_bus.c`), finger handling, CH422G / GT911 on a fake I2C bus.
+- GitHub Actions: `espressif/esp-idf-ci-action` (v6.1.1) build, host tests, release on `v*` tags:
+  app `.bin` (SD card update) and merged image (USB flashing).
+- README (Polish, like the sibling projects) and FEATURES.md once the display works.
+
+### 10. Optional sensors on the I2C header
+
+- Temperature / humidity (e.g. SHT4x): room temperature instead of the die.
+- Proximity + light + gesture (e.g. APDS-9960): proximity wake, light reporting and touchless
+  gestures — closer to the real panel than the RP2350 board gets. Why later: extra hardware; the
+  core already sends the display / proximity records.
+
+## Not planned (why not)
+
+- **Wi-Fi OTA / icon upload**: network on a bus module; the SD card covers both. Reconsider if the
+  card slot is hard to reach once mounted.
+- **CAN**: the TFBUS is RS485; CAN would also take the native USB pins.
+- **Native USB console**: the CH343 port already gives console and flashing.
+- **RTC (PCF85063A)**: the panel does not need wall-clock time.
+- **3D case**: Waveshare sells a case for this board; reconsider for wall mounting.
+
+## Open risks
+
+- **Bus jam at reset**: from reset until the bootloader hook (ROM boot) and in download mode TX is not
+  driven. Check whether the board has a pull-up on the transceiver input; if not, document the
+  external 4.7–10 kΩ pull-up as on the RP2350 panel.
+- **Strapping pins in the RGB bus** (GPIO 0, 3, 45, 46): fine at boot by board design; do not drive
+  them before the LCD init.
+- **SD card with CS tied low by the expander**: SPI-mode init normally wants CS high during the
+  first clocks.
+- **Bus task busy-wait**: up to 800 µs per reply on core 0; fine for one panel's poll rate, revisit
+  if core 0 gets more work.
