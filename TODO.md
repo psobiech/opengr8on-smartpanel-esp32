@@ -78,8 +78,10 @@ is tested on.
 - RGB panel (`esp_lcd_new_rgb_panel`), two framebuffers in PSRAM, bounce buffer in internal RAM,
   `esp_lvgl_port` with tearing avoidance. Timing from the Waveshare demo (expected: PCLK 16 MHz,
   HSYNC/VSYNC pulse 4, porches 8/8, `pclk_active_neg`) — verify.
-- `CH422G` driver (~40 lines over `i2c_master`): backlight, LCD reset, touch reset, SD CS. Why not
-  `esp_io_expander_ch422g`: two I2C writes do not need a dependency.
+- [x] `CH422G` driver (`main/ch422g.c` over `i2c_master`, `test_ch422g.c`): backlight, LCD reset,
+  touch reset, SD CS; at boot touch / LCD out of reset, backlight off, SD CS low; an I2C error is
+  logged, the TFBUS module keeps running. Why not `esp_io_expander_ch422g`: two I2C writes do not
+  need a dependency. Verify on the board: mode write (0x24 ← 0x01) before the levels (0x38).
 - Screen, features as on the RP2350 panel, layout for 800×480:
   - 4 button fields (quadrants) with label, LED (green / red / off, ShowOK / ShowError flash 2 s,
     location LED in ButtonsLEDMode 1, green for a bistable ON), press highlight,
@@ -151,8 +153,8 @@ is tested on.
 - Host tests (done so far): `test_panel.c` for `components/panel_core` (copied from RP2350; CLU
   parser from the `external/clu-esp32` submodule), `test_bus.c` (`main/panel_bus.c`: scripted UART,
   turnaround, chunked reads, UART errors, TX queue, stats), `test_main.c` (SN, start-up order,
-  console lines), `test_rs485_idle.c` (bootloader hook). Still to come, together with their code:
-  finger handling, CH422G / GT911 on a fake I2C bus.
+  console lines, board IO), `test_ch422g.c` (fake I2C bus), `test_rs485_idle.c` (bootloader hook).
+  Still to come, together with their code: finger handling, GT911 on a fake I2C bus.
 - GitHub Actions (done): `.github/workflows/firmware.yml`, `espressif/esp-idf-ci-action` (v6.1.1)
   build, host tests with the 95% coverage gate, release on `v*` tags: app `.bin` (update) and merged
   image (USB flashing).

@@ -1,10 +1,12 @@
-// Host stub: the ESP-IDF GPIO driver calls of main/panel_bus.c; the test defines them.
+// Host stub: the ESP-IDF GPIO driver calls of main/; the test defines them.
 #pragma once
 #include <stdint.h>
 
 #include "esp_err.h"
 
 typedef int gpio_num_t;
+#define GPIO_NUM_8  8
+#define GPIO_NUM_9  9
 #define GPIO_NUM_15 15
 #define GPIO_NUM_16 16
 typedef enum { GPIO_MODE_INPUT = 1, GPIO_MODE_OUTPUT = 2 } gpio_mode_t;

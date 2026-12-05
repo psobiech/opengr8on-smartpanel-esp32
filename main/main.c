@@ -4,9 +4,13 @@
 // The TFBUS module logic is components/panel_core (from the RP2350 panel). This file is the board
 // glue; so far the panel runs headless (TODO.md step 1):
 //   panel_bus.c -> RS485 RX, panel_tick(), replies after the bus turnaround
+//   ch422g.c    -> IO expander on the I2C bus: touch / LCD reset, backlight, SD CS
 #include <stddef.h>
 #include <stdint.h>
 
+#include "ch422g.h"
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "freertos/FreeRTOS.h"
@@ -21,11 +25,20 @@
 #define DERIVED_SN_BLOCK 0xe000u
 #define DERIVED_SN_MASK  0x0fffu
 
+// Board I2C: CH422G, GT911 (and the RTC, unused)
+#define BOARD_I2C_PORT     I2C_NUM_0
+#define BOARD_I2C_SDA_GPIO GPIO_NUM_8
+#define BOARD_I2C_SCL_GPIO GPIO_NUM_9
+// Expander levels at boot: touch and LCD out of reset, backlight off until the display runs
+// (TODO.md step 2), SD CS low (only device on its SPI bus, TODO.md step 6).
+#define BOARD_EXIO_AT_BOOT (CH422G_EXIO_TOUCH_RESET | CH422G_EXIO_LCD_RESET)
+
 static const char *TAG = "main";
 
 static panel_t s_panel;
 
 static uint32_t panel_serial_number(void);
+static void board_io_start(void);
 static void on_panel_log(panel_log_level_t level, const char *message, void *context);
 
 void app_main(void)
@@ -41,6 +54,7 @@ void app_main(void)
     ESP_LOGI(TAG, "OM.LUA: mm_%lu = OBJECT:new(2, 0x%08lx, 0x03, \"%08lx\")", (unsigned long)s_panel.serial_number,
              (unsigned long)s_panel.serial_number, (unsigned long)s_panel.serial_number);
     panel_bus_start(&s_panel, panel_lock);
+    board_io_start(); // after the bus: the panel answers the CLU whatever happens on the I2C bus
 }
 
 // CONFIG_PANEL_SN, else an FNV-1a hash of the factory MAC address in the derived SN block.
@@ -56,6 +70,27 @@ static uint32_t panel_serial_number(void)
         hash = (hash ^ mac_address[i]) * 16777619u;
     }
     return PANEL_SN_PREFIX | DERIVED_SN_BLOCK | (hash & DERIVED_SN_MASK);
+}
+
+// An I2C / expander failure is logged, not fatal: the TFBUS module keeps working headless.
+static void board_io_start(void)
+{
+    const i2c_master_bus_config_t bus_config = {
+        .i2c_port = BOARD_I2C_PORT,
+        .sda_io_num = BOARD_I2C_SDA_GPIO,
+        .scl_io_num = BOARD_I2C_SCL_GPIO,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    i2c_master_bus_handle_t bus;
+    esp_err_t result = i2c_new_master_bus(&bus_config, &bus);
+    if (result == ESP_OK) {
+        result = ch422g_init(bus, BOARD_EXIO_AT_BOOT);
+    }
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "board IO (I2C, CH422G): %s", esp_err_to_name(result));
+    }
 }
 
 // Core log lines (addressing, unhandled frames, ...). Called with the panel lock held, from the bus task.

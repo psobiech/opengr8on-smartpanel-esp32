@@ -20,7 +20,7 @@ FW_INC := -Istubs -I$(CORE) -I$(MAIN)
 STUBS := $(wildcard stubs/*.h stubs/*/*.h)
 HDRS := $(wildcard $(CORE)/*.h $(MAIN)/*.h)
 
-TESTS := $(addprefix $(OUT)/,test_panel test_bus test_main test_rs485_idle)
+TESTS := $(addprefix $(OUT)/,test_panel test_bus test_main test_ch422g test_rs485_idle)
 
 # The CLU-side parser (clu_proto, from the clu-esp32 submodule) checks every frame the panel sends.
 $(OUT)/test_panel: test_panel.c $(CORE)/panel_core.c $(PROTO)/tfbus_frame.c $(HDRS)
@@ -33,6 +33,9 @@ $(OUT)/test_bus: test_bus.c $(MAIN)/panel_bus.c $(CORE)/panel_core.c $(STUBS) $(
 $(OUT)/test_main: test_main.c $(MAIN)/main.c $(CORE)/panel_core.c $(STUBS) $(HDRS)
 	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_main.c $(CORE)/panel_core.c
 
+$(OUT)/test_ch422g: test_ch422g.c $(MAIN)/ch422g.c $(STUBS) $(HDRS)
+	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_ch422g.c
+
 $(OUT)/test_rs485_idle: test_rs485_idle.c $(BOOT)/rs485_idle.c $(STUBS)
 	$(CC) $(CFLAGS) -Istubs -o $@ test_rs485_idle.c
 
@@ -43,6 +46,7 @@ test: $(TESTS)
 	$(if $(CAPTURE),$(OUT)/test_panel "$(CAPTURE)")
 	$(OUT)/test_bus
 	$(OUT)/test_main
+	$(OUT)/test_ch422g
 	$(OUT)/test_rs485_idle
 
 clean:

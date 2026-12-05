@@ -1,6 +1,7 @@
 // Host tests for the firmware entry point (main/main.c, included for its static functions) with the
 // real panel core: serial number (menuconfig or derived from the MAC), start-up order, console
-// lines, core log levels. The bus (main/panel_bus.c) is faked: test_bus.c covers it.
+// lines, board IO (I2C bus, CH422G levels), core log levels. The bus (main/panel_bus.c) and the
+// expander driver (main/ch422g.c) are faked: test_bus.c and test_ch422g.c cover them.
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -14,6 +15,7 @@ static uint32_t s_config_panel_sn; // CONFIG_PANEL_SN, set per test
 #include "../../main/main.c"
 
 #define FAKE_LOCK ((SemaphoreHandle_t)0x10)
+#define FAKE_BUS  ((i2c_master_bus_handle_t)0x20)
 
 static int failures;
 
@@ -23,11 +25,17 @@ static char s_calls[256];
 static panel_t *s_started_panel;
 static SemaphoreHandle_t s_started_lock;
 static char s_logs[2048];
+static i2c_master_bus_config_t s_bus_config;
+static esp_err_t s_bus_result = ESP_OK;
+static esp_err_t s_expander_result = ESP_OK;
+static i2c_master_bus_handle_t s_expander_bus;
+static uint8_t s_expander_outputs;
 
 static void test_serial_number_from_menuconfig(void);
 static void test_serial_number_from_mac(void);
 static void test_derived_serial_numbers_in_block(void);
 static void test_app_main(void);
+static void test_board_io_errors(void);
 static void test_core_log_levels(void);
 static void check(const char *name, int condition);
 
@@ -37,6 +45,7 @@ int main(void)
     test_serial_number_from_mac();
     test_derived_serial_numbers_in_block();
     test_app_main();
+    test_board_io_errors();
     test_core_log_levels();
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
@@ -84,8 +93,14 @@ static void test_app_main(void)
     s_calls[0] = '\0';
     s_logs[0] = '\0';
     app_main();
-    check("app_main: bus held idle first, then lock, then the bus started",
-          strcmp(s_calls, "hold_idle; mutex; start; ") == 0);
+    check("app_main: bus held idle first, then lock, bus started, then the board IO",
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; ") == 0);
+    check("app_main: board I2C on port 0, SDA 8, SCL 9, pull-ups",
+          s_bus_config.i2c_port == 0 && s_bus_config.sda_io_num == 8 && s_bus_config.scl_io_num == 9 &&
+              s_bus_config.flags.enable_internal_pullup);
+    check("app_main: expander on that bus, touch and LCD out of reset, backlight off, SD CS low",
+          s_expander_bus == FAKE_BUS && s_expander_outputs == 0x0a);
+    check("app_main: no error logged", strstr(s_logs, "E main") == NULL);
     check("app_main: the bus runs the panel with the lock", s_started_panel == &s_panel && s_started_lock == FAKE_LOCK);
     check("app_main: panel initialised with the derived SN, core log connected",
           s_panel.serial_number == 0x0f05e737 && s_panel.log == on_panel_log);
@@ -94,6 +109,27 @@ static void test_app_main(void)
                          "fwApiVer 4\n") != NULL);
     check("app_main: OM.LUA line to paste into the CLU project",
           strstr(s_logs, "I main: OM.LUA: mm_252045111 = OBJECT:new(2, 0x0f05e737, 0x03, \"0f05e737\")\n") != NULL);
+}
+
+// Logged, not fatal: the TFBUS module keeps running headless.
+static void test_board_io_errors(void)
+{
+    s_calls[0] = '\0';
+    s_logs[0] = '\0';
+    s_bus_result = ESP_FAIL;
+    board_io_start();
+    check("board IO: I2C bus error logged, expander not touched",
+          strcmp(s_calls, "i2c; ") == 0 && strcmp(s_logs, "E main: board IO (I2C, CH422G): ESP_FAIL\n") == 0);
+    s_bus_result = ESP_OK;
+
+    s_calls[0] = '\0';
+    s_logs[0] = '\0';
+    s_expander_result = ESP_ERR_TIMEOUT;
+    board_io_start();
+    check("board IO: expander error logged",
+          strcmp(s_calls, "i2c; ch422g; ") == 0 &&
+              strcmp(s_logs, "E main: board IO (I2C, CH422G): ESP_ERR_TIMEOUT\n") == 0);
+    s_expander_result = ESP_OK;
 }
 
 static void test_core_log_levels(void)
@@ -132,6 +168,22 @@ SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *mutex_buffer)
     (void)mutex_buffer;
     strcat(s_calls, "mutex; ");
     return FAKE_LOCK;
+}
+
+esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *bus_config, i2c_master_bus_handle_t *ret_bus_handle)
+{
+    strcat(s_calls, "i2c; ");
+    s_bus_config = *bus_config;
+    *ret_bus_handle = FAKE_BUS;
+    return s_bus_result;
+}
+
+esp_err_t ch422g_init(i2c_master_bus_handle_t bus, uint8_t outputs)
+{
+    strcat(s_calls, "ch422g; ");
+    s_expander_bus = bus;
+    s_expander_outputs = outputs;
+    return s_expander_result;
 }
 
 esp_err_t esp_efuse_mac_get_default(uint8_t *mac)

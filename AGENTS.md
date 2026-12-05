@@ -4,7 +4,8 @@ Grenton SMART_PANEL_FM_4 emulator (TFBUS module) for the Waveshare ESP32-S3-Touc
 sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
 
 - `main/` - firmware entry point (`main.c`: serial number, panel init) and board glue
-  (`panel_bus.c`: RS485 / TFBUS link), `Kconfig.projbuild` (menuconfig options)
+  (`panel_bus.c`: RS485 / TFBUS link, `ch422g.c`: IO expander on the board I2C bus),
+  `Kconfig.projbuild` (menuconfig options)
 - `components/panel_core` - SMART_PANEL_FM_4 TFBUS logic, copied from smartpanel-rp2350 `core/`;
   ESP32-only from here on (no portability requirement)
 - `bootloader_components/rs485_idle` - bootloader hook: RS485 TX high before anything else runs
