@@ -8,7 +8,9 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
 - `components/panel_core` - SMART_PANEL_FM_4 TFBUS logic, copied from smartpanel-rp2350 `core/`;
   ESP32-only from here on (no portability requirement)
 - `bootloader_components/rs485_idle` - bootloader hook: RS485 TX high before anything else runs
-- `test/host/` - host-side unit tests (plain gcc, ASan/UBSan, gcov coverage); `Makefile`, `coverage.py`
+- `test/host/` - host-side unit tests (plain gcc, ASan/UBSan, gcov coverage); `Makefile`, `coverage.py`,
+  `stubs/` (ESP-IDF stand-ins: declarations only, each test defines the fakes it needs)
+- `.github/workflows/firmware.yml` - CI: ESP-IDF build, host tests with the coverage gate, release on `v*` tags
 - `external/clu-esp32` - git submodule (opengr8on-clu-esp32); host tests use its `clu_proto` as the
   CLU-side TFBUS parser
 - Goal: feature parity with smartpanel-rp2350 (its `FEATURES.md`), not a replica of its code or look

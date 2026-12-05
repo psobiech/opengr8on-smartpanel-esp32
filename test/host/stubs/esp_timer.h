@@ -1,0 +1,5 @@
+// Host stub: the microsecond clock; the test defines it.
+#pragma once
+#include <stdint.h>
+
+int64_t esp_timer_get_time(void);

@@ -148,11 +148,14 @@ is tested on.
 - Log tags as the RP2350 panel (`tfbus`, `rs485`, `icons`, `update`, `loop`); longest main-loop step
   reported when ≥ 20 ms.
 - Menuconfig: serial number (done), dim level, blank on/off, touch / leave level, temperature offset.
-- Host tests: `test/host/test_panel.c` for `components/panel_core` (done, copied from RP2350; CLU
-  parser from the `external/clu-esp32` submodule). Still to come, together with their code: bus task
-  timing (`main/panel_bus.c`), finger handling, CH422G / GT911 on a fake I2C bus.
-- GitHub Actions: `espressif/esp-idf-ci-action` (v6.1.1) build, host tests, release on `v*` tags:
-  app `.bin` (SD card update) and merged image (USB flashing).
+- Host tests (done so far): `test_panel.c` for `components/panel_core` (copied from RP2350; CLU
+  parser from the `external/clu-esp32` submodule), `test_bus.c` (`main/panel_bus.c`: scripted UART,
+  turnaround, chunked reads, UART errors, TX queue, stats), `test_main.c` (SN, start-up order,
+  console lines), `test_rs485_idle.c` (bootloader hook). Still to come, together with their code:
+  finger handling, CH422G / GT911 on a fake I2C bus.
+- GitHub Actions (done): `.github/workflows/firmware.yml`, `espressif/esp-idf-ci-action` (v6.1.1)
+  build, host tests with the 95% coverage gate, release on `v*` tags: app `.bin` (update) and merged
+  image (USB flashing).
 - README (Polish, like the sibling projects) and FEATURES.md once the display works.
 
 ### 10. Optional sensors on the I2C header

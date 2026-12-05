@@ -1,0 +1,133 @@
+# Prebuilt firmware for the Waveshare ESP32-S3-Touch-LCD-4.3, built with the ESP-IDF version the
+# project is developed on, and the host tests (test/host) with their coverage gate. The artifact
+# holds the full image from 0x0 (first install over USB), the application image (update; the SD card
+# update of TODO.md step 7 takes it as smartpanel.bin) and the separate images with flash_args.
+# Tag v*: GitHub release with the full and the application image and a zip of the whole artifact.
+name: Firmware
+
+on:
+  push:
+    branches: [ "develop" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "develop" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: opengr8on-smartpanel-esp32
+
+jobs:
+  firmware:
+    name: Firmware (ESP32-S3-Touch-LCD-4.3)
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # git describe for VERSION
+
+      - name: ESP-IDF build
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1.1
+          target: esp32s3
+          path: '.'
+          command: idf.py build merge-bin
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          out="dist/$IMAGE"
+          mkdir -p "$out/bootloader" "$out/partition_table"
+          # full image from 0x0: bootloader, partition table, OTA data, app
+          cp build/merged-binary.bin "$out/$IMAGE-full.bin"
+          # application image only: update (OTA slot)
+          cp build/opengr8on_smartpanel_esp32.bin "$out/$IMAGE.bin"
+          # separate images: esptool write-flash @flash_args (paths as in flash_args)
+          cp build/bootloader/bootloader.bin "$out/bootloader/"
+          cp build/partition_table/partition-table.bin "$out/partition_table/"
+          cp build/ota_data_initial.bin build/opengr8on_smartpanel_esp32.bin build/opengr8on_smartpanel_esp32.elf \
+             build/flash_args build/flasher_args.json "$out/"
+          git describe --tags --always --dirty > "$out/VERSION"
+          ls -lR "$out"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.IMAGE }}
+          path: dist/${{ env.IMAGE }}
+          if-no-files-found: error
+
+  host-tests:
+    name: Host tests and coverage
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-26.04
+    env:
+      COVERAGE_MIN: 95 # total line coverage of the firmware sources (AGENTS.md, "Tests")
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true # external/clu-esp32: CLU-side TFBUS parser used by the tests
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc libc6-dev make python3
+
+      # ASan's shadow memory does not fit with the runners' default 32-bit mmap randomisation.
+      - name: Allow AddressSanitizer
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Tests with coverage
+        run: make -C test/host coverage FAIL_UNDER="$COVERAGE_MIN"
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          if [ -f test/host/out/coverage/summary.md ]; then
+            { echo "## Host test coverage"; echo; cat test/host/out/coverage/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: |
+            test/host/out/coverage/summary.md
+            test/host/out/coverage/coverage.json
+          if-no-files-found: ignore
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ firmware ]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.IMAGE }}
+          path: firmware
+
+      # opengr8on-smartpanel-esp32-<tag>-full.bin (USB, from 0x0), -<tag>.bin (application), -<tag>.zip
+      - name: Assets
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          mkdir -p assets
+          cp "firmware/$IMAGE-full.bin" "assets/$IMAGE-$tag-full.bin"
+          cp "firmware/$IMAGE.bin" "assets/$IMAGE-$tag.bin"
+          (cd firmware && zip -qr "$GITHUB_WORKSPACE/assets/$IMAGE-$tag.zip" .)
+          ls -l assets
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" --generate-notes \
+            $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)

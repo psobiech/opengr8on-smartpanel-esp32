@@ -1,4 +1,6 @@
 CORE  := ../../components/panel_core
+MAIN  := ../../main
+BOOT  := ../../bootloader_components/rs485_idle
 PROTO := ../../external/clu-esp32/components/clu_proto
 # Everything built (test binaries, gcov data, coverage reports) goes here.
 OUT := out
@@ -12,19 +14,36 @@ OPT := $(if $(COV),-O0,-O1)
 # AddressSanitizer (with LeakSanitizer: a leak fails the test at exit) and UBSan; any sanitizer
 # report aborts the test instead of printing and passing.
 CFLAGS := -std=gnu11 -Wall -Wextra -Werror $(OPT) -g -fsanitize=address,undefined -fno-sanitize-recover=all $(COV)
-HDRS := $(wildcard $(CORE)/*.h)
+# Firmware sources compile against the ESP-IDF stand-ins in stubs/ (declarations only: each test
+# defines the fakes it needs).
+FW_INC := -Istubs -I$(CORE) -I$(MAIN)
+STUBS := $(wildcard stubs/*.h stubs/*/*.h)
+HDRS := $(wildcard $(CORE)/*.h $(MAIN)/*.h)
 
-TESTS := $(addprefix $(OUT)/,test_panel)
+TESTS := $(addprefix $(OUT)/,test_panel test_bus test_main test_rs485_idle)
 
 # The CLU-side parser (clu_proto, from the clu-esp32 submodule) checks every frame the panel sends.
 $(OUT)/test_panel: test_panel.c $(CORE)/panel_core.c $(PROTO)/tfbus_frame.c $(HDRS)
 	$(CC) $(CFLAGS) -I$(CORE) -I$(PROTO)/include -o $@ $(filter %.c,$^)
+
+# main/*.c and the bootloader hook are included by their tests (static functions); the core is the real one.
+$(OUT)/test_bus: test_bus.c $(MAIN)/panel_bus.c $(CORE)/panel_core.c $(STUBS) $(HDRS)
+	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_bus.c $(CORE)/panel_core.c
+
+$(OUT)/test_main: test_main.c $(MAIN)/main.c $(CORE)/panel_core.c $(STUBS) $(HDRS)
+	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_main.c $(CORE)/panel_core.c
+
+$(OUT)/test_rs485_idle: test_rs485_idle.c $(BOOT)/rs485_idle.c $(STUBS)
+	$(CC) $(CFLAGS) -Istubs -o $@ test_rs485_idle.c
 
 # make test CAPTURE=<tfbus capture log>: also replays a real bus capture through the panel.
 .PHONY: test clean coverage
 test: $(TESTS)
 	$(OUT)/test_panel
 	$(if $(CAPTURE),$(OUT)/test_panel "$(CAPTURE)")
+	$(OUT)/test_bus
+	$(OUT)/test_main
+	$(OUT)/test_rs485_idle
 
 clean:
 	rm -rf $(OUT) && mkdir -p $(OUT) # recreated: `make clean test` reuses the parse-time mkdir
