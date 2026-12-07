@@ -16,6 +16,7 @@
 #include "esp_timer.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "loop_stats.h"
 #include "sdkconfig.h"
 
 #define RS485_UART              UART_NUM_1
@@ -127,6 +128,7 @@ static void bus_task(void *argument)
         if (reply_length) {
             send_reply(reply, reply_length, now_us);
         }
+        loop_stats_step_done("tfbus", now_us); // the lock wait, panel work and turnaround
         if (now_us >= next_stats_us) {
             next_stats_us = now_us + STATS_INTERVAL_US;
             print_stats();

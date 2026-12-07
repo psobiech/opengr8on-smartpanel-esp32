@@ -223,21 +223,25 @@ Plan:
   external passive buzzer (LEDC PWM, 30–5700 Hz, volume 0–16, BuzzerValue). Why optional: extra
   hardware.
 
-### 9. Diagnostics, options, tests, CI
+### 9. Diagnostics, options, tests, CI — done (`icons`, `update` tags come with steps 6, 7)
 
-- Log tags as the RP2350 panel (`tfbus`, `rs485`, `icons`, `update`, `loop`); longest main-loop step
-  reported when ≥ 20 ms.
-- Menuconfig (done): serial number, dim level, blank on/off and delay, touch / leave level,
+- [x] Log tags as the RP2350 panel: `tfbus` (core), `rs485` (bus stats), `temp`, `loop`; plus `main`,
+  `touch`, `ui`. `icons` and `update` come with steps 6 and 7.
+- [x] Stalls (`main/loop_stats.c`, `test_loop_stats.c`): no single main loop here, so each task turn
+  that keeps the panel responsive reports its duration: `tfbus` (bus turn: panel lock wait, panel
+  work, turnaround), `touch` (GT911 read, lock wait), `ui` (refresh: lock wait, drawing into the
+  canvas). The longest step of the last 5 s is logged (`W loop: longest step in the last 5 s: …`)
+  when it took ≥ 20 ms; a spinlock keeps it (both cores report), the line is logged after it.
+- [x] Menuconfig: serial number, dim level, blank on/off and delay, touch / leave level,
   temperature offset.
-- Host tests (done so far): `test_panel.c` for `components/panel_core` (copied from RP2350; CLU
-  parser from the `external/clu-esp32` submodule), `test_bus.c` (`main/panel_bus.c`: scripted UART,
-  turnaround, chunked reads, UART errors, TX queue, stats), `test_main.c` (SN, start-up order,
-  console lines, board IO), `test_ch422g.c` (fake I2C bus), `test_rs485_idle.c` (bootloader hook).
-  Later: `test_gt911.c`, `test_touch.c`, `test_ui*.c`, `test_temperature.c`.
-- GitHub Actions (done): `.github/workflows/firmware.yml`, `espressif/esp-idf-ci-action` (v6.1.1)
+- [x] Host tests: `test_panel.c` for `components/panel_core` (copied from RP2350; CLU parser from
+  the `external/clu-esp32` submodule), `test_bus.c`, `test_main.c`, `test_ch422g.c`,
+  `test_rs485_idle.c`, `test_display.c`, `test_ui_model.c`, `test_ui.c`, `test_gt911.c`,
+  `test_touch.c`, `test_temperature.c`, `test_loop_stats.c`.
+- [x] GitHub Actions: `.github/workflows/firmware.yml`, `espressif/esp-idf-ci-action` (v6.1.1)
   build, host tests with the 95% coverage gate, release on `v*` tags: app `.bin` (update) and merged
   image (USB flashing).
-- README (Polish, like the sibling projects) and FEATURES.md once the display works.
+- [x] README.md (Polish, like the sibling projects) and FEATURES.md.
 
 ### 10. Optional sensors on the I2C header
 

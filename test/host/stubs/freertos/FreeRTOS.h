@@ -13,3 +13,13 @@ typedef unsigned UBaseType_t;
 #define configMAX_PRIORITIES 25
 #define portTICK_PERIOD_MS   1
 #define pdMS_TO_TICKS(milliseconds) ((TickType_t)(milliseconds))
+
+// Spinlock critical sections: nothing to exclude in a single-threaded test; the depth shows whether
+// code runs inside one.
+typedef struct {
+    int unused;
+} portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED {0}
+extern int host_critical_depth;
+#define portENTER_CRITICAL(mux) ((void)(mux), host_critical_depth++)
+#define portEXIT_CRITICAL(mux)  ((void)(mux), host_critical_depth--)

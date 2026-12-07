@@ -33,6 +33,9 @@ static int64_t s_now_us = NOW_US;
 static panel_t s_test_panel;
 static esp_err_t s_backlight_result = ESP_OK;
 static char s_logs[256];
+static const char *s_step_name; // the last step reported to loop_stats
+static int64_t s_step_start_us;
+static int s_steps;
 
 static void test_start(void);
 static void test_refresh_timer(void);
@@ -123,12 +126,15 @@ static void test_start(void)
 static void test_refresh_timer(void)
 {
     strcpy(s_test_panel.label[0], "Salon");
+    s_steps = 0;
     lv_tick_inc(UI_REFRESH_MS - 1);
     lv_timer_handler();
-    check("timer: not before the period", label_is(s_ui.label[0], ""));
+    check("timer: not before the period", label_is(s_ui.label[0], "") && s_steps == 0);
     lv_tick_inc(1);
     lv_timer_handler();
     check("timer: the panel state shown after UI_REFRESH_MS", label_is(s_ui.label[0], "Salon"));
+    check("timer: the refresh reported as step 'ui'",
+          s_steps == 1 && s_step_name && strcmp(s_step_name, "ui") == 0 && s_step_start_us == s_now_us);
     s_test_panel.label[0][0] = '\0';
 }
 
@@ -584,4 +590,11 @@ int64_t esp_timer_get_time(void)
 {
     record(s_panel_locked ? "time" : "time unlocked");
     return s_now_us;
+}
+
+void loop_stats_step_done(const char *step_name, int64_t step_start_us)
+{
+    s_step_name = step_name;
+    s_step_start_us = step_start_us;
+    s_steps++;
 }

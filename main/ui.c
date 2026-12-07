@@ -19,6 +19,7 @@
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "esp_timer.h"
+#include "loop_stats.h"
 #include "lvgl.h"
 #include "ui_draw.h"
 #include "ui_model.h"
@@ -127,7 +128,9 @@ static lv_obj_t *create_label(lv_obj_t *parent, uint32_t color)
 static void on_refresh_timer(lv_timer_t *timer)
 {
     (void)timer;
+    int64_t refresh_start_us = esp_timer_get_time();
     refresh();
+    loop_stats_step_done("ui", refresh_start_us); // the panel lock wait and the drawing into the canvas
 }
 
 // The panel state, taken under the panel lock; drawn only when it differs from what is shown.

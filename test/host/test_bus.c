@@ -68,6 +68,10 @@ static jmp_buf s_script_end;
 static char s_last_log[512];
 static int s_logs;
 
+// ---- loop stats: the longest step reported since the test cleared it -------------------------
+static const char *s_longest_step_name;
+static int64_t s_longest_step_us;
+
 static void test_hold_idle(void);
 static void test_start(panel_t *panel);
 static void test_seek_reply_after_turnaround(panel_t *panel);
@@ -136,6 +140,7 @@ static void test_seek_reply_after_turnaround(panel_t *panel)
 {
     (void)panel;
     reset_uart();
+    s_longest_step_us = 0;
     const script_entry_t script[] = {
         {.is_event = true, .type = UART_DATA, .hex = "aaff2a7f"}, // SEEK -> ACK
         {.silent_ticks = 2},
@@ -144,6 +149,8 @@ static void test_seek_reply_after_turnaround(panel_t *panel)
     check("SEEK: ACK written once", s_writes == 1 && strcmp(s_written_hex, "aa0001ab ") == 0);
     check("SEEK: ACK 800 us after the RX event (busy-wait for the master's DE)",
           s_last_write_after_turn_start_us == 800 && s_delayed_us == 800);
+    check("SEEK: the turn reported as step 'tfbus', the turnaround included",
+          s_longest_step_name && strcmp(s_longest_step_name, "tfbus") == 0 && s_longest_step_us == 800);
     check("SEEK: written with the panel lock released", s_write_lock_depth == 0 && s_lock_depth == 0);
 }
 
@@ -152,6 +159,7 @@ static void test_late_turn_replies_at_once(panel_t *panel)
     (void)panel;
     reset_uart();
     s_panel_work_us = 900; // the turn took longer than the turnaround
+    s_longest_step_us = 0;
     const script_entry_t script[] = {
         {.is_event = true, .type = UART_DATA, .hex = "aaff2a7f"},
         {.silent_ticks = 2},
@@ -160,6 +168,7 @@ static void test_late_turn_replies_at_once(panel_t *panel)
     s_panel_work_us = 0;
     check("late turn: ACK written without a busy-wait",
           s_writes == 1 && s_delayed_us == 0 && s_last_write_after_turn_start_us == 900);
+    check("late turn: the step lasted the panel work", s_longest_step_us == 900);
 }
 
 // DISCOVER while unaddressed: the reply is due in this SN's slot (~445 ms), sent from panel_tick()
@@ -562,6 +571,14 @@ int uart_write_bytes(uart_port_t uart_num, const void *src, size_t size)
     s_write_lock_depth = s_lock_depth;
     s_last_write_after_turn_start_us = s_now_us - s_turn_start_us;
     return (int)size;
+}
+
+void loop_stats_step_done(const char *step_name, int64_t step_start_us)
+{
+    if (s_now_us - step_start_us > s_longest_step_us) {
+        s_longest_step_us = s_now_us - step_start_us;
+        s_longest_step_name = step_name;
+    }
 }
 
 void host_log(char level, const char *tag, const char *format, ...)

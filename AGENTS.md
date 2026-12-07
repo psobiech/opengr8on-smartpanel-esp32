@@ -6,7 +6,7 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
 - `main/` - firmware entry point (`main.c`: serial number, panel init) and board glue
   (`panel_bus.c`: RS485 / TFBUS link, `ch422g.c`: IO expander on the board I2C bus, `display.c`:
   RGB LCD + LVGL, `ui_model.c`: what the screen shows, `ui.c`: the screen on LVGL, `ui_draw.c`: its pixels (the RP2350 panel's look), `gt911.c`: touch
-  controller, `touch.c`: fingers → field presses and gestures, `temperature.c`: internal sensor),
+  controller, `touch.c`: fingers → field presses and gestures, `temperature.c`: internal sensor, `loop_stats.c`: stall report of the task steps),
   `Kconfig.panel` (our menuconfig options, at the root; ESP-IDF's under "Advanced (ESP-IDF)", wired
   in the root `CMakeLists.txt`, as in the CLU), `idf_component.yml` (managed components: LVGL,
   esp_lvgl_port; `dependencies.lock` pins them)
@@ -23,6 +23,7 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
   CLU-side TFBUS parser
 - Goal: feature parity with smartpanel-rp2350 (its `FEATURES.md`) and the same look (`main/ui_draw.c` ports
   its drawing); not a replica of its code otherwise
+- `README.md` (Polish), `FEATURES.md` (Polish, feature list as the RP2350 panel's): user docs
 - Root config: `CMakeLists.txt`, `sdkconfig.defaults`, `partitions.csv`
 
 # Related projects and locations

@@ -33,6 +33,10 @@ static BaseType_t s_created_task_core;
 static gt911_report_t s_next_report;
 static bool s_next_has_report;
 static esp_err_t s_read_result = ESP_OK;
+static uint64_t s_read_duration_us; // the clock advances by this in each GT911 read
+static const char *s_step_name;     // the last step reported to loop_stats
+static int64_t s_step_us;
+static int s_steps;
 static int s_lock_depth;
 static uint64_t s_now_us = 10000 * MS;
 static int s_delays_left;
@@ -343,10 +347,15 @@ static void test_task(void)
     s_next_report = (gt911_report_t){.point_count = 1, .point = {{.x = 100, .y = 100, .track_id = 9}}};
     s_next_has_report = true;
     s_delays_left = 2;
+    s_read_duration_us = 3 * MS;
+    s_steps = 0;
     if (setjmp(s_task_end) == 0) {
         touch_task(NULL);
     }
+    s_read_duration_us = 0;
     check("task: waits 10 ms, then polls", s_last_delay == 10 && s_fingers[0].used && s_fingers[0].track_id == 9);
+    check("task: each poll reported as step 'touch', the GT911 read included",
+          s_steps == 2 && s_step_name && strcmp(s_step_name, "touch") == 0 && s_step_us == (int64_t)(3 * MS));
     lift_all();
 }
 
@@ -416,6 +425,7 @@ esp_err_t gt911_set_levels(uint8_t touch_level, uint8_t leave_level, bool *chang
 esp_err_t gt911_read(gt911_report_t *report, bool *has_report)
 {
     *has_report = false;
+    s_now_us += s_read_duration_us;
     if (s_read_result != ESP_OK) {
         return s_read_result;
     }
@@ -450,6 +460,13 @@ void vTaskDelay(TickType_t ticks_to_delay)
 int64_t esp_timer_get_time(void)
 {
     return (int64_t)s_now_us;
+}
+
+void loop_stats_step_done(const char *step_name, int64_t step_start_us)
+{
+    s_step_name = step_name;
+    s_step_us = (int64_t)s_now_us - step_start_us;
+    s_steps++;
 }
 
 BaseType_t xSemaphoreTake(SemaphoreHandle_t semaphore, TickType_t ticks_to_wait)

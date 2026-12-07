@@ -20,6 +20,7 @@
 #include "esp_timer.h"
 #include "freertos/task.h"
 #include "gt911.h"
+#include "loop_stats.h"
 #include "sdkconfig.h"
 #include "ui.h"
 #include "ui_model.h"
@@ -99,7 +100,9 @@ static void touch_task(void *argument)
     (void)argument;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(TOUCH_POLL_MS));
-        poll((uint64_t)esp_timer_get_time());
+        int64_t poll_start_us = esp_timer_get_time();
+        poll((uint64_t)poll_start_us);
+        loop_stats_step_done("touch", poll_start_us); // the GT911 read and the panel lock wait
     }
 }
 
