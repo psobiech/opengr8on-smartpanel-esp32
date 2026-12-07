@@ -9,6 +9,7 @@
 //   ui.c        -> the screen: status bar and button fields from the panel state (ui_model.c)
 //   touch.c     -> GT911 fingers (gt911.c) -> field presses and gestures (core 1)
 //   temperature.c -> internal sensor, median of 5, offset -> panel temperature (core 1)
+//   icons.c     -> button icons (IconA / IconB) from the SD card, loaded by their own task (core 1)
 #include <stddef.h>
 #include <stdint.h>
 
@@ -20,6 +21,7 @@
 #include "esp_mac.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "icons.h"
 #include "panel_bus.h"
 #include "panel_core.h"
 #include "sdkconfig.h"
@@ -38,8 +40,8 @@
 #define BOARD_I2C_SDA_GPIO GPIO_NUM_8
 #define BOARD_I2C_SCL_GPIO GPIO_NUM_9
 // Expander levels at boot: touch and LCD out of reset, backlight off until the display runs
-// (TODO.md step 2), SD CS low (only device on its SPI bus, TODO.md step 6).
-#define BOARD_EXIO_AT_BOOT (CH422G_EXIO_TOUCH_RESET | CH422G_EXIO_LCD_RESET)
+// (TODO.md step 2), SD CS high: it is the card's D3, high keeps the card in SD mode (icons.c).
+#define BOARD_EXIO_AT_BOOT (CH422G_EXIO_TOUCH_RESET | CH422G_EXIO_LCD_RESET | CH422G_EXIO_SD_CS)
 
 static const char *TAG = "main";
 
@@ -66,7 +68,11 @@ void app_main(void)
     // failure is logged, not fatal: the TFBUS module keeps working headless.
     i2c_master_bus_handle_t board_bus;
     if (board_io_start(&board_bus) == ESP_OK) {
-        esp_err_t result = display_start();
+        esp_err_t result = icons_start(); // the card's D3 is high from board_io_start(); before the UI looks icons up
+        if (result != ESP_OK) {
+            ESP_LOGE(TAG, "icons: %s", esp_err_to_name(result));
+        }
+        result = display_start();
         if (result == ESP_OK) {
             ui_start(&s_panel, panel_lock); // turns the backlight on: LVGL's empty white screen never shows
         }

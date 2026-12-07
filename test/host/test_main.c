@@ -1,9 +1,9 @@
 // Host tests for the firmware entry point (main/main.c, included for its static functions) with the
 // real panel core: serial number (menuconfig or derived from the MAC), start-up order, console
-// lines, board IO (I2C bus, CH422G levels), display start, UI, touch, temperature, core log levels.
-// The bus (main/panel_bus.c), the expander driver (main/ch422g.c), the display (main/display.c), the
-// UI (main/ui.c), the touch (main/touch.c) and the temperature (main/temperature.c) are faked: their
-// own tests cover them.
+// lines, board IO (I2C bus, CH422G levels), icons, display start, UI, touch, temperature, core log
+// levels. The bus (main/panel_bus.c), the expander driver (main/ch422g.c), the icons (main/icons.c),
+// the display (main/display.c), the UI (main/ui.c), the touch (main/touch.c) and the temperature
+// (main/temperature.c) are faked: their own tests cover them.
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,6 +30,7 @@ static char s_logs[2048];
 static i2c_master_bus_config_t s_bus_config;
 static esp_err_t s_bus_result = ESP_OK;
 static esp_err_t s_expander_result = ESP_OK;
+static esp_err_t s_icons_result = ESP_OK;
 static esp_err_t s_display_result = ESP_OK;
 static panel_t *s_ui_panel;
 static SemaphoreHandle_t s_ui_lock;
@@ -105,8 +106,8 @@ static void test_app_main(void)
     s_calls[0] = '\0';
     s_logs[0] = '\0';
     app_main();
-    check("app_main: bus held idle first, then lock, bus started, board IO, display, UI, touch",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ui; touch; temperature; ") == 0);
+    check("app_main: bus held idle first, then lock, bus started, board IO, icons, display, UI, touch",
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; icons; display; ui; touch; temperature; ") == 0);
     check("app_main: temperature into the panel, with the lock",
           s_temperature_panel == &s_panel && s_temperature_lock == FAKE_LOCK);
     check("app_main: touch on the board bus, changes the panel with the lock",
@@ -116,8 +117,8 @@ static void test_app_main(void)
     check("app_main: board I2C on port 0, SDA 8, SCL 9, pull-ups",
           s_bus_config.i2c_port == 0 && s_bus_config.sda_io_num == 8 && s_bus_config.scl_io_num == 9 &&
               s_bus_config.flags.enable_internal_pullup);
-    check("app_main: expander on that bus, touch and LCD out of reset, backlight off, SD CS low",
-          s_expander_bus == FAKE_BUS && s_expander_outputs == 0x0a);
+    check("app_main: expander on that bus, touch and LCD out of reset, backlight off, SD D3 (CS) high: SD mode",
+          s_expander_bus == FAKE_BUS && s_expander_outputs == 0x1a);
     check("app_main: no error logged", strstr(s_logs, "E main") == NULL);
     check("app_main: the bus runs the panel with the lock", s_started_panel == &s_panel && s_started_lock == FAKE_LOCK);
     check("app_main: panel initialised with the derived SN, core log connected",
@@ -152,10 +153,19 @@ static void test_start_up_errors(void)
 
     s_calls[0] = '\0';
     s_logs[0] = '\0';
+    s_icons_result = ESP_ERR_NO_MEM;
+    app_main();
+    check("icons error: logged, the display and the UI still started",
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; icons; display; ui; touch; temperature; ") == 0 &&
+              strstr(s_logs, "E main: icons: ESP_ERR_NO_MEM\n") != NULL && strstr(s_logs, "E main: display") == NULL);
+    s_icons_result = ESP_OK;
+
+    s_calls[0] = '\0';
+    s_logs[0] = '\0';
     s_display_result = ESP_FAIL;
     app_main();
     check("display error: logged, no UI, backlight off, touch still started",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; touch; temperature; ") == 0 &&
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; icons; display; touch; temperature; ") == 0 &&
               strstr(s_logs, "E main: display: ESP_FAIL\n") != NULL && strstr(s_logs, "board IO") == NULL);
     s_display_result = ESP_OK;
 
@@ -227,6 +237,12 @@ esp_err_t ch422g_init(i2c_master_bus_handle_t bus, uint8_t outputs)
     s_expander_bus = bus;
     s_expander_outputs = outputs;
     return s_expander_result;
+}
+
+esp_err_t icons_start(void)
+{
+    strcat(s_calls, "icons; ");
+    return s_icons_result;
 }
 
 esp_err_t display_start(void)

@@ -45,3 +45,7 @@ CONFIG_LV_DEF_REFR_PERIOD=16
 # root CMakeLists.txt)
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=y
+
+# SD card icons (main/icons.c): long file names (icon names up to 16 characters: more than 8.3),
+# the name buffer on the heap
+CONFIG_FATFS_LFN_HEAP=y

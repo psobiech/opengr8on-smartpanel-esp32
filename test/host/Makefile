@@ -2,6 +2,7 @@ CORE  := ../../components/panel_core
 MAIN  := ../../main
 BOOT  := ../../bootloader_components/rs485_idle
 PROTO := ../../external/clu-esp32/components/clu_proto
+PUFF  := ../../external/puff
 # LVGL as idf.py downloads it (the version pinned in dependencies.lock); LVGL=<dir> for another copy.
 LVGL  ?= ../../managed_components/lvgl__lvgl
 # Everything built (test binaries, gcov data, coverage reports) goes here.
@@ -28,11 +29,19 @@ LVGL_OBJS := $(patsubst $(LVGL)/src/%.c,$(OUT)/lvgl/%.o,$(shell find $(LVGL)/src
 LVGL_CFLAGS := -std=gnu11 -O1 -g -w -I. -I$(LVGL)
 UI_FONT_OBJS := $(patsubst $(MAIN)/%.c,$(OUT)/fonts/%.o,$(wildcard $(MAIN)/ui_font_*.c))
 
-TESTS := $(addprefix $(OUT)/,test_panel test_bus test_main test_ch422g test_display test_ui_model test_ui test_gt911 test_touch test_temperature test_loop_stats test_rs485_idle)
+TESTS := $(addprefix $(OUT)/,test_panel test_png test_icons test_bus test_main test_ch422g test_display test_ui_model test_ui test_gt911 test_touch test_temperature test_loop_stats test_rs485_idle)
 
 # The CLU-side parser (clu_proto, from the clu-esp32 submodule) checks every frame the panel sends.
 $(OUT)/test_panel: test_panel.c $(CORE)/panel_core.c $(PROTO)/tfbus_frame.c $(HDRS)
 	$(CC) $(CFLAGS) -I$(CORE) -I$(PROTO)/include -o $@ $(filter %.c,$^)
+
+# PNG fixtures: python3 tools/gen_png_fixtures.py (committed in fixtures/)
+$(OUT)/test_png: test_png.c $(CORE)/png_icon.c $(PUFF)/puff.c $(HDRS)
+	$(CC) $(CFLAGS) -I$(CORE) -I$(PUFF) -o $@ $(filter %.c,$^)
+
+# The real decoder on the fixtures, read from a directory standing in for the card.
+$(OUT)/test_icons: test_icons.c $(MAIN)/icons.c $(CORE)/png_icon.c $(PUFF)/puff.c $(STUBS) $(HDRS)
+	$(CC) $(CFLAGS) $(FW_INC) -I$(PUFF) -o $@ test_icons.c $(CORE)/png_icon.c $(PUFF)/puff.c
 
 # main/*.c and the bootloader hook are included by their tests (static functions); the core is the real one.
 $(OUT)/test_bus: test_bus.c $(MAIN)/panel_bus.c $(CORE)/panel_core.c $(STUBS) $(HDRS)
@@ -91,6 +100,8 @@ $(OUT)/test_rs485_idle: test_rs485_idle.c $(BOOT)/rs485_idle.c $(STUBS)
 test: $(TESTS)
 	$(OUT)/test_panel
 	$(if $(CAPTURE),$(OUT)/test_panel "$(CAPTURE)")
+	$(OUT)/test_png
+	$(OUT)/test_icons
 	$(OUT)/test_bus
 	$(OUT)/test_main
 	$(OUT)/test_ch422g

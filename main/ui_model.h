@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "icons.h"
 #include "panel_core.h"
 #include "sdkconfig.h"
 
@@ -47,6 +48,8 @@ typedef enum {
 typedef struct {
     char label[UI_LABEL_BYTES]; // valid UTF-8 (see ui_model_label)
     char icon[17];              // IconA / IconB file name for the button state, "" = none
+    const icon_t *icon_image;   // its decoded icon, NULL: none (yet); set by ui.c (icons_find), not here
+    uint32_t icon_id;           // icon_image's id: an icon loaded into a reused cache place is a change
     led_state_t led;            // flash phase resolved: LEDS_OFF, LEDS_GREEN or LEDS_RED
     bool locate;                // ButtonsLEDMode 1: dim location LED while the LED is off
     uint8_t glow;               // press highlight: UI_GLOW_FULL while held, then a multiple of UI_GLOW_STEP down to 0

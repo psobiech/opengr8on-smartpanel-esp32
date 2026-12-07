@@ -6,14 +6,16 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
 - `main/` - firmware entry point (`main.c`: serial number, panel init) and board glue
   (`panel_bus.c`: RS485 / TFBUS link, `ch422g.c`: IO expander on the board I2C bus, `display.c`:
   RGB LCD + LVGL, `ui_model.c`: what the screen shows, `ui.c`: the screen on LVGL, `ui_draw.c`: its pixels (the RP2350 panel's look), `gt911.c`: touch
-  controller, `touch.c`: fingers → field presses and gestures, `temperature.c`: internal sensor, `loop_stats.c`: stall report of the task steps),
+  controller, `touch.c`: fingers → field presses and gestures, `temperature.c`: internal sensor, `loop_stats.c`: stall report of the task steps,
+  `icons.c`: button icons from the SD card, own task),
   `Kconfig.panel` (our menuconfig options, at the root; ESP-IDF's under "Advanced (ESP-IDF)", wired
   in the root `CMakeLists.txt`, as in the CLU), `idf_component.yml` (managed components: LVGL,
   esp_lvgl_port; `dependencies.lock` pins them)
-- `components/panel_core` - SMART_PANEL_FM_4 TFBUS logic, copied from smartpanel-rp2350 `core/`;
-  ESP32-only from here on (no portability requirement)
+- `components/panel_core` - SMART_PANEL_FM_4 TFBUS logic and the icons' PNG decoder (`png_icon.c`),
+  copied from smartpanel-rp2350 `core/`; ESP32-only from here on (no portability requirement)
 - `bootloader_components/rs485_idle` - bootloader hook: RS485 TX high before anything else runs
 - `test/host/` - host-side unit tests (plain gcc, ASan/UBSan, gcov coverage); `Makefile`, `coverage.py`,
+  `fixtures/` (PNG files from `tools/gen_png_fixtures.py`),
   `stubs/` (ESP-IDF stand-ins: declarations only, each test defines the fakes it needs), `lv_conf.h`
   (the real LVGL from `managed_components/`, built by the Makefile: run `idf.py reconfigure` once)
 - `.github/workflows/firmware.yml` - CI: ESP-IDF build, host tests with the coverage gate, release on `v*` tags
@@ -21,6 +23,7 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
   generates the UI font `main/ui_font_noto_*.c` from it (committed; generated data, not in the coverage)
 - `external/clu-esp32` - git submodule (opengr8on-clu-esp32); host tests use its `clu_proto` as the
   CLU-side TFBUS parser
+- `external/puff` - zlib's puff (inflate for `png_icon.c`), vendored as in smartpanel-rp2350
 - Goal: feature parity with smartpanel-rp2350 (its `FEATURES.md`) and the same look (`main/ui_draw.c` ports
   its drawing); not a replica of its code otherwise
 - `README.md` (Polish), `FEATURES.md` (Polish, feature list as the RP2350 panel's): user docs

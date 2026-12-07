@@ -11,7 +11,7 @@
 #define CH422G_EXIO_TOUCH_RESET (1u << 1) // GT911 reset, active low
 #define CH422G_EXIO_BACKLIGHT   (1u << 2) // backlight enable (on/off only, no PWM)
 #define CH422G_EXIO_LCD_RESET   (1u << 3) // LCD reset, active low
-#define CH422G_EXIO_SD_CS       (1u << 4) // SD card chip select, active low
+#define CH422G_EXIO_SD_CS       (1u << 4) // SD card chip select (SPI mode, active low) = D3 (SD mode)
 #define CH422G_EXIO_USB_SELECT  (1u << 5) // native USB / CAN on GPIO 19/20
 
 // Add the expander to the bus and switch EXIO0..7 to outputs at the given levels (bit n = EXIOn).

@@ -2,10 +2,11 @@
 // an 800x480 RGB565 frame, from the real UI model and panel core: start-up under the LVGL lock with
 // the panel read under the panel lock, the RP2350 panel's look (dark dithered background, corner
 // brackets with LED, location LED and press glow in the main area's corners and on the side fields,
-// labels dim at rest and bright while held, OLED dots
+// labels dim at rest and bright while held, the button icons (looked up every refresh, a side
+// field's label one line under its icon), OLED dots
 // with halo in the bezel, page pill and dots, link dot and status line), redraw only on a change, the
-// refresh timer period, display sleep (dim layer, backlight, pixel shift). The LVGL port, the locks
-// and the backlight are faked.
+// refresh timer period, display sleep (dim layer, backlight, pixel shift). The LVGL port, the locks,
+// the icon cache and the backlight are faked.
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,12 +39,17 @@ static char s_logs[256];
 static const char *s_step_name; // the last step reported to loop_stats
 static int64_t s_step_start_us;
 static int s_steps;
+static icon_t s_test_icon; // the fake cache's only icon, "bulb"
+static bool s_test_icon_ready;
+static int s_icon_lookups;
+static bool s_icon_looked_up_locked;
 
 static void test_start(void);
 static void test_refresh_timer(void);
 static void test_link_and_identity(void);
 static void test_temperature(void);
 static void test_corners(void);
+static void test_icons(void);
 static void test_oled(void);
 static void test_pages(void);
 static void test_redraw_only_on_change(void);
@@ -80,6 +86,7 @@ int main(void)
     test_link_and_identity();
     test_temperature();
     test_corners();
+    test_icons();
     test_oled();
     test_pages();
     test_redraw_only_on_change();
@@ -104,7 +111,7 @@ static void test_start(void)
           block_blue(100, HEIGHT / 2 + 4) > block_blue(100, HEIGHT - 8));
     check("start: background dithered, no bands", block_dithered(100, 200));
     check("layout: one canvas over the whole screen", coords_are(s_ui.canvas, 0, 0, WIDTH - 1, HEIGHT - 1));
-    const int32_t half_line = lv_font_get_line_height(TEXT_FONT) / 2;
+    const int32_t half_line = lv_font_get_line_height(LABEL_FONT) / 2;
     lv_area_t top_left;
     lv_area_t bottom_right;
     lv_obj_get_coords(s_ui.label[0], &top_left);
@@ -120,7 +127,7 @@ static void test_start(void)
           UI_SIDE_FIELD_SIZE == 120 && UI_MAIN_X == 0 && UI_MAIN_WIDTH == 680 && UI_SIDE_X == 680);
     check("layout: side labels under the bracket, 2 lines, centred between the insets, in each field",
           first_side.x1 == UI_SIDE_X + 2 + UI_CORNER_INSET && first_side.x2 == WIDTH - 1 - UI_CORNER_INSET &&
-              first_side.y1 == UI_SIDE_LABEL_BOTTOM - 2 * lv_font_get_line_height(TEXT_FONT) &&
+              first_side.y1 == UI_SIDE_LABEL_BOTTOM - 2 * lv_font_get_line_height(LABEL_FONT) &&
               first_side.y1 > UI_CORNER_INSET + 26 && first_side.y2 == UI_SIDE_LABEL_BOTTOM - 1 &&
               last_side.y2 == 3 * 120 + UI_SIDE_LABEL_BOTTOM - 1 &&
               lv_obj_get_style_text_align(s_ui.label[PANEL_PAGE_SLOTS], LV_PART_MAIN) == LV_TEXT_ALIGN_CENTER);
@@ -313,6 +320,72 @@ static void test_corners(void)
     s_test_panel.buttons_led_mode = 1;
 }
 
+// A 20x10 icon, opaque red but its transparent first column, centred on its place: half way across
+// a main area quadrant, 72 px from its top / bottom edge; at a side field's top-left (its 64x64 place
+// 16 px from the field's left edge, 10 px from its top), the label then one line under it.
+static void test_icons(void)
+{
+    const int32_t side_label_left = UI_SIDE_X + 2 + UI_CORNER_INSET;
+    const int32_t line_height = lv_font_get_line_height(LABEL_FONT);
+    s_test_icon.id = 1;
+    s_test_icon.image.width = 20;
+    s_test_icon.image.height = 10;
+    for (int i = 0; i < 20 * 10; i++) {
+        s_test_icon.image.colors[i] = 0xf800;
+        s_test_icon.image.alphas[i] = i % 20 == 0 ? 0 : 255;
+    }
+    strcpy(s_test_panel.icon_a[0], "bulb");
+    strcpy(s_test_panel.icon_a[3], "bulb");
+    strcpy(s_test_panel.icon_a[12], "bulb");
+    s_test_icon_ready = false;
+    refresh();
+    render();
+    check("icons: none drawn while still loading", red_of(pixel_at(165, 70)) < 8 && red_of(pixel_at(725, 45)) < 8);
+
+    s_test_icon_ready = true;
+    s_icon_lookups = 0;
+    s_icon_looked_up_locked = false;
+    refresh();
+    render();
+    check("icons: looked up every refresh for every slot, outside the panel lock",
+          s_icon_lookups == PANEL_SLOTS && !s_icon_looked_up_locked);
+    check("icons: loaded meanwhile, drawn as they are (opaque pixels exact, not dithered)",
+          pixel_at(161, 67) == 0xf800 && pixel_at(179, 76) == 0xf800 && pixel_at(165, 70) == 0xf800);
+    check("icons: centred half way across the top-left quadrant, 72 px down; transparent pixels show the background",
+          red_of(pixel_at(160, 70)) < 8 && red_of(pixel_at(180, 70)) < 8 && red_of(pixel_at(170, 66)) < 8 &&
+              red_of(pixel_at(170, 77)) < 8);
+    check("icons: mirrored place in the bottom-right quadrant, not the image",
+          pixel_at(UI_MAIN_END - 170 + 9, HEIGHT - 72 - 5) == 0xf800 &&
+              red_of(pixel_at(UI_MAIN_END - 170 - 10, HEIGHT - 72 - 3)) < 8);
+    check("icons: a side field's at its top-left, centred on the 64x64 place",
+          pixel_at(UI_SIDE_X + 16 + 22 + 1, 10 + 27) == 0xf800 && red_of(pixel_at(UI_SIDE_X + 16 + 22, 10 + 27)) < 8 &&
+              pixel_at(UI_SIDE_X + 16 + 41, 10 + 36) == 0xf800);
+    check("icons: a side field's label one line under its icon, the others 2 lines",
+          coords_are(s_ui.label[PANEL_PAGE_SLOTS], side_label_left, UI_SIDE_LABEL_BOTTOM - line_height,
+                     WIDTH - 1 - UI_CORNER_INSET, UI_SIDE_LABEL_BOTTOM - 1) &&
+              coords_are(s_ui.label[PANEL_PAGE_SLOTS + 1], side_label_left, 120 + UI_SIDE_LABEL_BOTTOM - 2 * line_height,
+                         WIDTH - 1 - UI_CORNER_INSET, 120 + UI_SIDE_LABEL_BOTTOM - 1) &&
+              UI_SIDE_LABEL_BOTTOM - line_height >= UI_SIDE_ICON_TOP + PNG_ICON_SIZE);
+
+    s_test_icon.id = 2; // the cache place reloaded with another icon
+    for (int i = 0; i < 20 * 10; i++) {
+        s_test_icon.image.colors[i] = 0x07e0;
+    }
+    refresh();
+    render();
+    check("icons: a new id is a change, drawn again", pixel_at(165, 70) == 0x07e0 && pixel_at(725, 45) == 0x07e0);
+
+    s_test_panel.icon_a[0][0] = '\0';
+    s_test_panel.icon_a[3][0] = '\0';
+    s_test_panel.icon_a[12][0] = '\0';
+    refresh();
+    render();
+    check("icons: removed, the background again, the side label 2 lines",
+          green_of(pixel_at(165, 70)) < 16 && green_of(pixel_at(725, 45)) < 16 &&
+              coords_are(s_ui.label[PANEL_PAGE_SLOTS], side_label_left, UI_SIDE_LABEL_BOTTOM - 2 * line_height,
+                         WIDTH - 1 - UI_CORNER_INSET, UI_SIDE_LABEL_BOTTOM - 1));
+}
+
 // Each panel pixel a 3x3 cell: lit, a bright 2x2 core with a halo in the gap; unlit, a dark core.
 static void test_oled(void)
 {
@@ -369,7 +442,7 @@ static void test_redraw_only_on_change(void)
 
     const uint32_t oled_origin = UI_OLED_Y * WIDTH + UI_OLED_X;
     const uint32_t corner_pixel = 60 * WIDTH + UI_MAIN_X + 100; // in the corner box (ui_draw.c)
-    const uint32_t band_pixel = 60 * WIDTH + UI_MAIN_X + 200;   // beyond it: background only
+    const uint32_t band_pixel = 60 * WIDTH + UI_MAIN_X + 210;   // beyond it and the icon's place: background only
     const uint32_t side_pixel = 60 * WIDTH + WIDTH - 1 - 100;   // in side field 0's corner box
     s_screen_pixels[oled_origin] = 0x1234;
     s_screen_pixels[corner_pixel] = 0x1234;
@@ -383,7 +456,7 @@ static void test_redraw_only_on_change(void)
     set_oled_dot(0, 0);
     strcpy(s_test_panel.label[0], "x");
     refresh();
-    check("redraw: changed OLED and corner drawn again, only the corner box (fast enough for the fade)",
+    check("redraw: changed OLED and corner drawn again, only the corner box and the icon's place (fast enough for the fade)",
           s_screen_pixels[oled_origin] != 0x1234 && s_screen_pixels[corner_pixel] != 0x1234 &&
               s_screen_pixels[band_pixel] == 0x1234);
     check("redraw: the unchanged side field not drawn again", s_screen_pixels[side_pixel] == 0x1234);
@@ -419,14 +492,15 @@ static void test_fonts_cover_labels(void)
         kept++;
         uint32_t shown_code_point = code_point == 0x7f ? 0xb0 : code_point; // the panel font's degree
         lv_font_glyph_dsc_t glyph;
-        if (!lv_font_get_glyph_dsc(TEXT_FONT, &glyph, shown_code_point, 0)) {
+        if (!lv_font_get_glyph_dsc(TEXT_FONT, &glyph, shown_code_point, 0) ||
+            !lv_font_get_glyph_dsc(LABEL_FONT, &glyph, shown_code_point, 0)) {
             printf("     no glyph U+%04lx\n", (unsigned long)shown_code_point);
             missing++;
         }
     }
     check("fonts: ASCII (with 0x7f as the degree sign), Latin-1 and the 16 Polish letters kept by the model",
           kept == (0x7f - 0x20 + 1) + (0x100 - 0xa0) + 16);
-    check("fonts: every character the model keeps has a glyph in the UI font", missing == 0);
+    check("fonts: every character the model keeps has a glyph in both UI fonts", missing == 0);
 }
 
 // Dimmed: the dark layer, backlight on, the screen shifted; blank: backlight off (written once);
@@ -644,6 +718,13 @@ int64_t esp_timer_get_time(void)
 {
     record(s_panel_locked ? "time" : "time unlocked");
     return s_now_us;
+}
+
+const icon_t *icons_find(const char *name)
+{
+    s_icon_lookups++;
+    s_icon_looked_up_locked |= s_panel_locked;
+    return s_test_icon_ready && strcmp(name, "bulb") == 0 ? &s_test_icon : NULL;
 }
 
 void loop_stats_step_done(const char *step_name, int64_t step_start_us)

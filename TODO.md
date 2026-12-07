@@ -36,8 +36,8 @@ backlight PWM.
 - **UI on LVGL v9** (`esp_lvgl_port`), the RP2350 panel's look laid out for 800×480: its drawing
   (`main/ui_draw.c`: dithered gradients, brackets, LED halos, OLED dots) into one screen canvas, LVGL
   labels over it for the text. Why LVGL: on the ESP32-S3 with 8 MB PSRAM it is the supported path and
-  gives anti-aliased fonts with Polish letters (the RP2350 panel shows ASCII only), PNG decoding, a
-  file system layer and partial redraws. Why not LVGL's own shapes and gradients: no dithering in
+  gives anti-aliased fonts with Polish letters (the RP2350 panel shows ASCII only) and partial
+  redraws. Why not LVGL's own shapes and gradients: no dithering in
   LVGL 9, a faint gradient shows bands in RGB565. Cost: ~300 KB of flash (16 MB here).
 - **No Wi-Fi / BLE by default.** The panel is a TFBUS module: network adds configuration and attack
   surface. Revisit only for an optional feature (see "Not planned").
@@ -81,7 +81,7 @@ is tested on.
 - [ ] no lost address on other modules during a panel reset (TX low time on a scope / logic
   analyser)
 
-### 2. Display and UI — done (icons: step 6, done last)
+### 2. Display and UI — done
 
 Status (2026-12-07): RGB panel, LVGL, UI layout as the RP2350 panel, OLED, page dots, status bar and
 fonts with Polish letters checked on the board. The first bring-up showed a white screen: LVGL's
@@ -115,7 +115,9 @@ empty default screen (no UI yet), not a scan-out fault.
   fades). Tests: `test_ui_model.c`, `test_ui.c`, `test_panel.c`.
 - [x] UI font: Noto Sans Medium 19 px (labels and status line; the RP2350 panel's font, its 15 px at
   ~170 dpi is ~19 px at this screen's ~213 dpi) with ASCII, Latin-1 and the Polish letters, generated
-  by `tools/gen_fonts.sh` (lv_font_conv) into `main/ui_font_noto_19.c`; `test_ui.c` checks every
+  by `tools/gen_fonts.sh` (lv_font_conv) into `main/ui_font_noto_19.c`; button labels larger, 24 px
+  (`main/ui_font_noto_24.c`, line height 29: the side icon starts 10 px from the field's top so one
+  line fits under it); `test_ui.c` checks every
   character `ui_model_label()` keeps has a glyph. LVGL's built-in Montserrat fonts not enabled.
 - [x] board check (2026-12-07): the RP2350 look, press glow and fade (smooth), label size.
 - [x] monostable LED (core, `panel_slot_led`): green while held and one flash phase (250 ms) after
@@ -131,9 +133,9 @@ empty default screen (no UI yet), not a scan-out fault.
   Core: `PANEL_SLOTS` 8 (`PANEL_PAGE_SLOTS` + `PANEL_SIDE_SLOTS`), `PANEL_PAGES` 3 (SetPageNr 4
   ignored, wrap 3 -> 1). Tests: `test_panel.c`, `test_ui_model.c`, `test_ui.c`, `test_touch.c`.
 - [ ] board check: side column layout, side field presses, labels fit.
-- [ ] icons: step 6 (done last).
+- [x] icons: step 6.
 - [x] `CH422G` driver (`main/ch422g.c` over `i2c_master`, `test_ch422g.c`): backlight, LCD reset,
-  touch reset, SD CS; at boot touch / LCD out of reset, backlight off, SD CS low; an I2C error is
+  touch reset, SD CS; at boot touch / LCD out of reset, backlight off, SD CS (D3) high (step 6: SD mode); an I2C error is
   logged, the TFBUS module keeps running. Why not `esp_io_expander_ch422g`: two I2C writes do not
   need a dependency. Mode write (0x24 ← 0x01) before the levels (0x38): works on the board.
 - Screen, features as on the RP2350 panel, layout for 800×480:
@@ -208,14 +210,29 @@ Plan:
   menuconfig. Why: the only sensor on the board. Weakness: it measures the die (load, backlight
   heat); step 10 adds an external sensor option.
 
-### 6. Button icons from the SD card — last (after steps 7–10)
+### 6. Button icons from the SD card — done (board check open)
 
-- SD over SPI (`sdspi`), CS held low by the CH422G (only device on that bus; verify card init with a
-  permanently low CS — the Waveshare demo does it), FatFS from ESP-IDF, mounted at boot, retried
-  every 30 s while an icon is missing.
-- `/icons/<name>.png` through LVGL's PNG decoder; IconB while a bistable button is ON, else IconA;
-  `~name` = negative (colours inverted after decoding, alpha kept); up to 96×96, shown ≤ 64×64.
-  Cache in PSRAM (more than the RP2350's 5 icons).
+- [x] `main/icons.c` (`test_icons.c`): the card in 1-bit SD mode on the SDMMC host (slot 1 through
+  the GPIO matrix: CMD 11, CLK 12, D0 13, internal pull-ups; the CH422G holds EXIO4 = D3 high).
+  The slot is wired for SPI; SD mode as the RP2350 panel (SDIO). Board: an 8 GB card works; a 32 GB
+  card that works in the RP2350 panel timed out here in both SPI (CS held low, the vendor demo's
+  way) and SD mode (`sdmmc_card_init failed (0x107)`): card-specific, not the mode. FatFS from ESP-IDF (long names on, FAT32 only: ESP-IDF builds
+  FatFS without exFAT), mounted by the icon task (core 1, priority 1) when it starts and again at
+  most every 30 s while an icon on screen needs it; unmounted after an open error other than a
+  missing file or a read error. The RP2350 cache in that task: names queued by `icons_find()` (the UI,
+  every refresh), one loaded per 20 ms turn, 24 decoded icons in PSRAM, 64 names, an icon not looked
+  up for 1 s can be replaced; a failed icon on screen is tried again every 30 s. Log tag `icons`.
+- [x] PNG: the RP2350 panel's decoder (`components/panel_core/png_icon.c` with `external/puff`,
+  `test_png.c`, `tools/gen_png_fixtures.py`, `test/host/fixtures/`), not LVGL's: no allocation, runs
+  in the icon task without the LVGL lock, already tested; up to 96×96, shown ≤ 64×64, `~name` =
+  negative (colours inverted, alpha kept); IconB while a bistable button is ON, else IconA (core).
+- [x] Drawn in the corner box (`ui_draw.c`, as the RP2350 panel: over the glow, under the bracket and
+  LED, opaque pixels exact): in a quadrant half way across, centred 72 px from its top / bottom edge
+  (the box now 202 px wide: up to the icon's place); in a side field at its top-left (64×64 place
+  16 / 10 px from the field's left / top edge), the label then one line under it. The model carries
+  the icon and its id (a new load is a change). Tests: `test_ui.c`, `test_main.c`.
+- [x] board check (2026-12-07): card mounted in SD mode (8 GB), icon loaded and shown.
+- [ ] board check: card pulled out / put back, glow fade still smooth with the wider corner box.
 
 ### 7. Firmware update from the SD card
 
@@ -230,10 +247,10 @@ Plan:
   external passive buzzer (LEDC PWM, 30–5700 Hz, volume 0–16, BuzzerValue). Why optional: extra
   hardware.
 
-### 9. Diagnostics, options, tests, CI — done (`icons`, `update` tags come with steps 6, 7)
+### 9. Diagnostics, options, tests, CI — done (`update` tag comes with step 7)
 
-- [x] Log tags as the RP2350 panel: `tfbus` (core), `rs485` (bus stats), `temp`, `loop`; plus `main`,
-  `touch`, `ui`. `icons` and `update` come with steps 6 and 7.
+- [x] Log tags as the RP2350 panel: `tfbus` (core), `rs485` (bus stats), `temp`, `loop`, `icons`;
+  plus `main`, `touch`, `ui`. `update` comes with step 7.
 - [x] Stalls (`main/loop_stats.c`, `test_loop_stats.c`): no single main loop here, so each task turn
   that keeps the panel responsive reports its duration: `tfbus` (bus turn: panel lock wait, panel
   work, turnaround), `touch` (GT911 read, lock wait), `ui` (refresh: lock wait, drawing into the
@@ -242,7 +259,7 @@ Plan:
 - [x] Menuconfig: serial number, dim level, blank on/off and delay, touch / leave level,
   temperature offset.
 - [x] Host tests: `test_panel.c` for `components/panel_core` (copied from RP2350; CLU parser from
-  the `external/clu-esp32` submodule), `test_bus.c`, `test_main.c`, `test_ch422g.c`,
+  the `external/clu-esp32` submodule), `test_png.c`, `test_icons.c`, `test_bus.c`, `test_main.c`, `test_ch422g.c`,
   `test_rs485_idle.c`, `test_display.c`, `test_ui_model.c`, `test_ui.c`, `test_gt911.c`,
   `test_touch.c`, `test_temperature.c`, `test_loop_stats.c`.
 - [x] GitHub Actions: `.github/workflows/firmware.yml`, `espressif/esp-idf-ci-action` (v6.1.1)
@@ -273,7 +290,7 @@ Plan:
   external 4.7–10 kΩ pull-up as on the RP2350 panel.
 - **Strapping pins in the RGB bus** (GPIO 0, 3, 45, 46): fine at boot by board design; do not drive
   them before the LCD init.
-- **SD card with CS tied low by the expander**: SPI-mode init normally wants CS high during the
-  first clocks.
+- **SD card in SD mode on an SPI-wired slot**: CMD / D0 rely on pull-ups (internal ones enabled; the
+  board's, if any); D1 / D2 unconnected, so 1-bit only (step 6 board check).
 - **Bus task busy-wait**: up to 800 µs per reply on core 0; fine for one panel's poll rate, revisit
   if core 0 gets more work.

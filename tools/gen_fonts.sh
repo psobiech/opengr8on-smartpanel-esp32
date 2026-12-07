@@ -12,9 +12,9 @@ ASCII=0x20-0x7E
 LATIN1=0xA0-0xFF
 POLISH=0x104-0x107,0x118-0x119,0x141-0x144,0x15A-0x15B,0x179-0x17C # Ą ą Ć ć Ę ę Ł ł Ń ń Ś ś Ź ź Ż ż
 
-# Button labels and status line (main/ui.c): the RP2350 panel's 15 px at its ~170 dpi is ~19 px at this
-# screen's ~213 dpi
-for size in 19; do
+# Status line (main/ui.c), 19 px: the RP2350 panel's 15 px at its ~170 dpi is ~19 px at this
+# screen's ~213 dpi; button labels 24 px, larger for reading at a distance
+for size in 19 24; do
     npx --yes lv_font_conv@1.5.2 --no-compress --no-prefilter --bpp 4 --size "$size" \
         --font fonts/NotoSans-Medium.ttf -r "$ASCII,$LATIN1,$POLISH" \
         --format lvgl --lv-include lvgl.h --force-fast-kern-format \

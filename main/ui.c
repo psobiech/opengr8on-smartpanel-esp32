@@ -1,6 +1,7 @@
 // The screen on LVGL, the RP2350 panel's UI laid out for 800x480 (ui_draw.h): one screen-sized
-// canvas with the pixels ui_draw.c draws (background, corner brackets with LED and press glow for the
-// main area's quadrants and the side fields, OLED in its bezel, page dots, link dot), LVGL labels over it
+// canvas with the pixels ui_draw.c draws (background, corner brackets with LED, press glow and the
+// button's icon for the main area's quadrants and the side fields, OLED in its bezel, page dots, link
+// dot), LVGL labels over it
 // for the text (button labels beside the brackets, the status line), so the labels keep the Polish
 // letters. Built once; afterwards a region is drawn
 // again and redrawn by LVGL only when what it shows changed. Display sleep (ui_model.h): a dark layer
@@ -20,6 +21,7 @@
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "esp_timer.h"
+#include "icons.h"
 #include "loop_stats.h"
 #include "lvgl.h"
 #include "ui_draw.h"
@@ -30,9 +32,12 @@
 #define DIM_OPACITY  (CONFIG_PANEL_DISPLAY_DIM_PERCENT * LV_OPA_COVER / 100) // menuconfig Display sleep
 
 // Noto Sans Medium (the RP2350 panel's font) with ASCII, Latin-1 and the Polish letters
-// (tools/gen_fonts.sh): what ui_model_label() lets through
+// (tools/gen_fonts.sh): what ui_model_label() lets through. The status line at the RP2350 panel's
+// size, the button labels larger.
 LV_FONT_DECLARE(ui_font_noto_19)
-#define TEXT_FONT (&ui_font_noto_19)
+LV_FONT_DECLARE(ui_font_noto_24)
+#define TEXT_FONT  (&ui_font_noto_19)
+#define LABEL_FONT (&ui_font_noto_24)
 
 static struct {
     panel_t *panel;
@@ -56,8 +61,10 @@ static const char *TAG = "ui";
 
 static void build_label(lv_obj_t *parent, int slot);
 static lv_obj_t *create_label(lv_obj_t *parent, uint32_t color);
+static void place_side_label(int slot, int lines);
 static void on_refresh_timer(lv_timer_t *timer);
 static void refresh(void);
+static void find_icons(ui_model_t *model);
 static void show(const ui_model_t *model);
 static void show_corner(int slot, const ui_slot_model_t *slot_model);
 static void show_status(const ui_model_t *model);
@@ -101,19 +108,16 @@ void ui_start(panel_t *panel, SemaphoreHandle_t panel_lock)
 
 // Slot 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right of the main area: one line ("..."
 // when longer) after the bracket's horizontal arm, towards the middle. 4..7, the side fields (too
-// narrow beside the bracket): under it, centred, up to UI_SIDE_LABEL_LINES lines.
+// narrow beside the bracket): under it, centred, up to UI_SIDE_LABEL_LINES lines (one under an icon).
 static void build_label(lv_obj_t *parent, int slot)
 {
     lv_obj_t *label = create_label(parent, UI_COLOR_TEXT_DIM);
+    lv_obj_set_style_text_font(label, LABEL_FONT, LV_PART_MAIN);
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
-    const int32_t line_height = lv_font_get_line_height(TEXT_FONT);
+    s_ui.label[slot] = label;
     if (slot >= PANEL_PAGE_SLOTS) {
-        const int32_t field_top = (slot - PANEL_PAGE_SLOTS) * UI_SIDE_FIELD_SIZE;
-        const int32_t label_height = UI_SIDE_LABEL_LINES * line_height;
-        lv_obj_set_size(label, UI_SIDE_LABEL_WIDTH, label_height);
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_set_pos(label, UI_SIDE_X + UI_SIDE_DIVIDER_WIDTH + UI_CORNER_INSET,
-                       field_top + UI_SIDE_LABEL_BOTTOM - label_height);
+        place_side_label(slot, UI_SIDE_LABEL_LINES);
     } else {
         const bool right = slot & 1;
         const bool bottom = slot & 2;
@@ -121,9 +125,8 @@ static void build_label(lv_obj_t *parent, int slot)
         lv_obj_set_style_text_align(label, right ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
         const int32_t centre_y = bottom ? UI_SCREEN_HEIGHT - UI_LABEL_CENTRE_Y : UI_LABEL_CENTRE_Y;
         lv_obj_set_pos(label, right ? UI_MAIN_END - UI_LABEL_X - UI_LABEL_MAX_WIDTH : UI_MAIN_X + UI_LABEL_X,
-                       centre_y - line_height / 2);
+                       centre_y - lv_font_get_line_height(LABEL_FONT) / 2);
     }
-    s_ui.label[slot] = label;
 }
 
 static lv_obj_t *create_label(lv_obj_t *parent, uint32_t color)
@@ -133,6 +136,16 @@ static lv_obj_t *create_label(lv_obj_t *parent, uint32_t color)
     lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
     lv_label_set_text(label, "");
     return label;
+}
+
+// A side field's label: this many lines ending at UI_SIDE_LABEL_BOTTOM.
+static void place_side_label(int slot, int lines)
+{
+    const int32_t field_top = (slot - PANEL_PAGE_SLOTS) * UI_SIDE_FIELD_SIZE;
+    const int32_t label_height = lines * lv_font_get_line_height(LABEL_FONT);
+    lv_obj_set_size(s_ui.label[slot], UI_SIDE_LABEL_WIDTH, label_height);
+    lv_obj_set_pos(s_ui.label[slot], UI_SIDE_X + UI_SIDE_DIVIDER_WIDTH + UI_CORNER_INSET,
+                   field_top + UI_SIDE_LABEL_BOTTOM - label_height);
 }
 
 static void on_refresh_timer(lv_timer_t *timer)
@@ -150,6 +163,7 @@ static void refresh(void)
     uint64_t now_us = (uint64_t)esp_timer_get_time();
     ui_model_take(&s_ui.taken, s_ui.panel, now_us);
     xSemaphoreGive(s_ui.panel_lock);
+    find_icons(&s_ui.taken);
     ui_model_shift(&s_ui.taken, &s_ui.pixel_shift, now_us);
     if (s_ui.drawn && memcmp(&s_ui.taken, &s_ui.shown, sizeof s_ui.taken) == 0) {
         return;
@@ -157,6 +171,17 @@ static void refresh(void)
     show(&s_ui.taken);
     s_ui.shown = s_ui.taken;
     s_ui.drawn = true;
+}
+
+// Every refresh, outside the panel lock: an icon loaded meanwhile is a change; the icons on screen
+// stay in the cache as long as they are looked up (icons.h).
+static void find_icons(ui_model_t *model)
+{
+    for (int slot = 0; slot < PANEL_SLOTS; slot++) {
+        ui_slot_model_t *slot_model = &model->slot[slot];
+        slot_model->icon_image = icons_find(slot_model->icon);
+        slot_model->icon_id = slot_model->icon_image ? slot_model->icon_image->id : 0;
+    }
 }
 
 // s_ui.shown still holds the previous model here: each region is drawn only when it changed.
@@ -181,11 +206,15 @@ static void show(const ui_model_t *model)
     show_sleep(model);
 }
 
-// The corner's pixels, and its label: dim at rest, bright while held (with the glow).
+// The corner's pixels, and its label: dim at rest, bright while held (with the glow); a side field's
+// one line under its icon.
 static void show_corner(int slot, const ui_slot_model_t *slot_model)
 {
     redraw(ui_draw_corner(s_screen_pixels, slot, slot_model));
     lv_obj_t *label = s_ui.label[slot];
+    if (slot >= PANEL_PAGE_SLOTS) {
+        place_side_label(slot, slot_model->icon_image ? UI_SIDE_ICON_LABEL_LINES : UI_SIDE_LABEL_LINES);
+    }
     lv_label_set_text(label, slot_model->label);
     lv_color_t color = lv_color_mix(lv_color_hex(UI_COLOR_TEXT), lv_color_hex(UI_COLOR_TEXT_DIM), slot_model->glow);
     lv_obj_set_style_text_color(label, color, LV_PART_MAIN);

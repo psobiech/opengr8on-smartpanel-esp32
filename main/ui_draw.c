@@ -25,9 +25,17 @@
 // of the band is background and divider (ui_draw_background)
 #define CORNER_BOX_WIDTH  ((int)GLOW_RADIUS)
 #define CORNER_BOX_HEIGHT UI_CORNER_HEIGHT
-// A side field's box: up to its divider
+// A main area corner's box goes on to the end of its icon's place (beyond CORNER_BOX_WIDTH: no glow,
+// bracket or LED); a side field's up to its divider, its icon's place inside
+#define MAIN_BOX_WIDTH (UI_ICON_CENTRE_X + PNG_ICON_SIZE / 2)
 #define SIDE_BOX_WIDTH (UI_SIDE_WIDTH - UI_SIDE_DIVIDER_WIDTH)
 _Static_assert(SIDE_BOX_WIDTH <= CORNER_BOX_WIDTH && CORNER_BOX_HEIGHT < UI_SIDE_FIELD_SIZE, "a side field's box");
+_Static_assert(MAIN_BOX_WIDTH >= CORNER_BOX_WIDTH && MAIN_BOX_WIDTH < UI_MAIN_WIDTH / 2 &&
+                   UI_ICON_CENTRE_Y + PNG_ICON_SIZE / 2 <= CORNER_BOX_HEIGHT,
+               "a main area corner's icon in its box");
+_Static_assert(UI_SIDE_ICON_LEFT >= UI_SIDE_DIVIDER_WIDTH && UI_SIDE_ICON_LEFT + PNG_ICON_SIZE <= UI_SIDE_WIDTH &&
+                   UI_SIDE_ICON_TOP + PNG_ICON_SIZE <= CORNER_BOX_HEIGHT,
+               "a side field's icon in its box");
 
 // 8 bits a channel, mixed before the dithered RGB565 packing
 typedef struct {
@@ -70,15 +78,18 @@ typedef struct {
 } corner_weights_t;
 static EXT_RAM_BSS_ATTR corner_weights_t s_corner_weights[CORNER_BOX_HEIGHT][CORNER_BOX_WIDTH];
 
+static const corner_weights_t k_no_weights; // beyond CORNER_BOX_WIDTH
+
 static void draw_corner_divider(uint16_t *screen, int band_top, bool bottom);
 static ui_rect_t draw_corner_box(uint16_t *screen, int corner_x, int corner_y, bool right, bool bottom, int box_width,
-                                 const ui_slot_model_t *slot_model);
+                                 ui_rect_t icon_place, const ui_slot_model_t *slot_model);
 static void draw_side_dividers(uint16_t *screen);
 static void draw_bezel(uint16_t *screen);
 static void compute_corner_weights(void);
 static float segment_distance(float point_x, float point_y, float start_x, float start_y, float end_x, float end_y);
 static int rounded_rect_coverage(float x, float y, float width, float height, float radius);
 static rgb_t mix(rgb_t from, rgb_t target, int amount);
+static rgb_t unpack_rgb565(uint16_t color);
 static int clamp255(float value);
 static uint16_t pack_dithered(rgb_t color, int x, int y);
 
@@ -117,13 +128,20 @@ void ui_draw_background(uint16_t *screen)
 ui_rect_t ui_draw_corner(uint16_t *screen, int slot, const ui_slot_model_t *slot_model)
 {
     if (slot >= PANEL_PAGE_SLOTS) {
-        return draw_corner_box(screen, UI_SCREEN_WIDTH - 1, (slot - PANEL_PAGE_SLOTS) * UI_SIDE_FIELD_SIZE, true, false,
-                               SIDE_BOX_WIDTH, slot_model);
+        const int field_top = (slot - PANEL_PAGE_SLOTS) * UI_SIDE_FIELD_SIZE;
+        const ui_rect_t icon_place = {UI_SIDE_X + UI_SIDE_ICON_LEFT, field_top + UI_SIDE_ICON_TOP, PNG_ICON_SIZE,
+                                      PNG_ICON_SIZE};
+        return draw_corner_box(screen, UI_SCREEN_WIDTH - 1, field_top, true, false, SIDE_BOX_WIDTH, icon_place,
+                               slot_model);
     }
     const bool right = slot & 1;
     const bool bottom = slot & 2;
+    const int icon_centre_x = right ? UI_MAIN_END - UI_ICON_CENTRE_X : UI_MAIN_X + UI_ICON_CENTRE_X;
+    const int icon_centre_y = bottom ? UI_SCREEN_HEIGHT - UI_ICON_CENTRE_Y : UI_ICON_CENTRE_Y;
+    const ui_rect_t icon_place = {icon_centre_x - PNG_ICON_SIZE / 2, icon_centre_y - PNG_ICON_SIZE / 2, PNG_ICON_SIZE,
+                                  PNG_ICON_SIZE};
     return draw_corner_box(screen, right ? UI_MAIN_END - 1 : UI_MAIN_X, bottom ? UI_SCREEN_HEIGHT - 1 : 0, right,
-                           bottom, CORNER_BOX_WIDTH, slot_model);
+                           bottom, MAIN_BOX_WIDTH, icon_place, slot_model);
 }
 
 ui_rect_t ui_draw_page_dots(uint16_t *screen, int page, int pages)
@@ -217,12 +235,17 @@ static void draw_corner_divider(uint16_t *screen, int band_top, bool bottom)
     }
 }
 
-// Low opacity at rest; the bracket and a soft glow from the corner light up while held. Only the
-// corner box: the rest of the field does not change. corner_x, corner_y: the corner pixel; right /
-// bottom: the box extends left / up from it (mirrored); box_width: up to CORNER_BOX_WIDTH.
+// Low opacity at rest; the bracket and a soft glow from the corner light up while held; the icon
+// (alpha-blended, centred in icon_place, not mirrored) over the glow, under the bracket and the LED, as
+// on the RP2350 panel. Only the corner box: the rest of the field does not change. corner_x, corner_y:
+// the corner pixel; right / bottom: the box extends left / up from it (mirrored); box_width: the
+// box's, icon_place inside it.
 static ui_rect_t draw_corner_box(uint16_t *screen, int corner_x, int corner_y, bool right, bool bottom, int box_width,
-                                 const ui_slot_model_t *slot_model)
+                                 ui_rect_t icon_place, const ui_slot_model_t *slot_model)
 {
+    const png_icon_t *image = slot_model->icon_image ? &slot_model->icon_image->image : NULL;
+    const int image_left = image ? icon_place.left + (icon_place.width - image->width) / 2 : 0;
+    const int image_top = image ? icon_place.top + (icon_place.height - image->height) / 2 : 0;
     const bool led_on = slot_model->led == LEDS_GREEN || slot_model->led == LEDS_RED;
     const rgb_t led_color = slot_model->led == LEDS_GREEN ? COLOR_LED_GREEN
                             : slot_model->led == LEDS_RED ? COLOR_LED_RED
@@ -236,12 +259,22 @@ static ui_rect_t draw_corner_box(uint16_t *screen, int corner_x, int corner_y, b
         const int screen_y = bottom ? corner_y - from_edge_y : corner_y + from_edge_y;
         const rgb_t background = s_background[screen_y];
         uint16_t *row = screen + screen_y * UI_SCREEN_WIDTH;
+        const int image_row = screen_y - image_top;
+        const bool image_rows = image && image_row >= 0 && image_row < image->height;
         for (int from_edge_x = 0; from_edge_x < box_width; from_edge_x++) {
-            const corner_weights_t *weights = &s_corner_weights[from_edge_y][from_edge_x];
+            const corner_weights_t *weights =
+                from_edge_x < CORNER_BOX_WIDTH ? &s_corner_weights[from_edge_y][from_edge_x] : &k_no_weights;
             const int screen_x = right ? corner_x - from_edge_x : corner_x + from_edge_x;
             rgb_t color = background;
             if (glow && weights->glow) {
                 color = mix(color, COLOR_ACCENT, weights->glow * glow >> 8);
+            }
+            const int image_column = screen_x - image_left;
+            if (image_rows && image_column >= 0 && image_column < image->width) {
+                const int image_index = image_row * image->width + image_column;
+                const uint8_t image_alpha = image->alphas[image_index];
+                const rgb_t image_color = unpack_rgb565(image->colors[image_index]);
+                color = image_alpha == 255 ? image_color : mix(color, image_color, image_alpha);
             }
             if (weights->bracket) {
                 color = mix(color, bracket_color, weights->bracket * bracket_opacity >> 8);
@@ -372,6 +405,13 @@ static rgb_t mix(rgb_t from, rgb_t target, int amount)
     return (rgb_t){from.red + ((target.red - from.red) * amount >> 8),
                    from.green + ((target.green - from.green) * amount >> 8),
                    from.blue + ((target.blue - from.blue) * amount >> 8)};
+}
+
+// Each channel's level shifted up, without the low bits: pack_dithered() gives the same RGB565 back,
+// an opaque icon pixel is shown as it is.
+static rgb_t unpack_rgb565(uint16_t color)
+{
+    return (rgb_t){(color >> 11) << 3, (color >> 5 & 0x3f) << 2, (color & 0x1f) << 3};
 }
 
 static int clamp255(float value)

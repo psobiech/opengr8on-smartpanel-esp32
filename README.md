@@ -32,6 +32,9 @@ Ekran odwzorowuje panel w nowoczesnej formie (wygląd panelu RP2350, rozłożony
 - **Cztery kwadratowe pola boczne** w kolumnie po prawej (120×120 każde): przyciski `PANEL_BUTTON`
   13–16, widoczne zawsze, na każdej stronie; narożnik z diodą w prawym górnym rogu, etykieta pod nim
   (do 2 linii).
+- **Ikony przycisków** (IconA / IconB) z karty SD: w ćwiartce pośrodku między etykietą a końcem pasa
+  narożnika, w polu bocznym w lewym górnym rogu (etykieta pod nią w jednej linii) — zob.
+  [Ikony przycisków](#ikony-przycisków).
 - **Strony**: przesunięcie palcem w lewo/prawo (> 80 px) przełącza stronę; 3 strony × 4 przyciski =
   `PANEL_BUTTON` 1–12 (czwartą stronę prawdziwego panelu zastępują pola boczne). Wskaźnik strony
   jest nad OLED-em.
@@ -53,12 +56,13 @@ Struktura:
 
 | Katalog | Zawartość |
 |---|---|
-| `components/panel_core` | logika panelu i protokół TFBUS (`panel_core.c`), czyste C bez zależności od sprzętu |
-| `main/` | firmware: start i numer seryjny (`main.c`), RS485 (`panel_bus.c`), ekspander IO (`ch422g.c`), LCD + LVGL (`display.c`), UI (`ui_model.c`, `ui.c`, `ui_draw.c`), dotyk (`gt911.c`, `touch.c`), temperatura (`temperature.c`), raport przestojów (`loop_stats.c`), opcje (`Kconfig.panel`) |
+| `components/panel_core` | logika panelu i protokół TFBUS (`panel_core.c`), dekoder PNG ikon (`png_icon.c`), czyste C bez zależności od sprzętu |
+| `main/` | firmware: start i numer seryjny (`main.c`), RS485 (`panel_bus.c`), ekspander IO (`ch422g.c`), LCD + LVGL (`display.c`), UI (`ui_model.c`, `ui.c`, `ui_draw.c`), ikony z karty SD (`icons.c`), dotyk (`gt911.c`, `touch.c`), temperatura (`temperature.c`), raport przestojów (`loop_stats.c`), opcje (`Kconfig.panel`) |
 | `bootloader_components/rs485_idle` | hook bootloadera: TX RS485 w stanie wysokim, zanim ruszy cokolwiek innego |
 | `test/host/` | testy na PC |
-| `fonts/`, `tools/` | font Noto Sans Medium i jego generator do LVGL (`gen_fonts.sh`) |
+| `fonts/`, `tools/` | font Noto Sans Medium i jego generator do LVGL (`gen_fonts.sh`); generator plików PNG do testów (`gen_png_fixtures.py`) |
 | `external/clu-esp32` | submoduł; testy używają z niego parsera ramek CLU |
+| `external/puff` | dekompresor deflate z zlib (dekoder PNG ikon) |
 
 ## Sprzęt
 
@@ -111,7 +115,7 @@ esptool --chip esp32s3 -p /dev/ttyUSB0 write-flash 0x0 opengr8on-smartpanel-esp3
 
 Jeśli esptool nie może się połączyć: przytrzymaj **BOOT**, naciśnij i puść **RESET**, puść BOOT.
 
-Font UI (`main/ui_font_noto_19.c`, Noto Sans Medium, SIL Open Font License 1.1) jest w repo.
+Fonty UI (`main/ui_font_noto_19.c`: pasek stanu, `main/ui_font_noto_24.c`: etykiety przycisków; Noto Sans Medium, SIL Open Font License 1.1) są w repo.
 Do ponownego wygenerowania: `tools/gen_fonts.sh` (wymaga `lv_font_conv`).
 
 ## Konfiguracja
@@ -142,6 +146,32 @@ rezystor pull-up 4,7–10 kΩ z GPIO 16 do 3V3 (jak w panelu RP2350).
 
 Sam obraz aplikacji (`.bin`, aktualizacja) nie zmienia bootloadera: hook instaluje dopiero pełny
 obraz (`-full.bin` albo `idf.py flash`).
+
+### Ikony przycisków
+
+IconA / IconB z `PANEL_BUTTON` (`SetIconA` / `SetIconB`, nazwa do 16 znaków, łącznie z `~`) to pliki PNG na
+karcie SD (FAT32; exFAT nie) w katalogu `icons`: ikona `lampa` → `/icons/lampa.png`, `~lampa` → ten sam
+plik w negatywie (odwrócone kolory, przezroczystość bez zmian). Jak w panelu RP2350:
+
+- przycisk bistabilny włączony (`Value` = 1): IconB, jeśli ustawiona, w każdym innym stanie IconA,
+- obraz do 96×96 px, wyświetlany najwyżej 64×64 (większe zmniejszane z zachowaniem proporcji),
+  dowolny typ koloru i głębia PNG, bez przeplotu (interlace), w kolorze i z przezroczystością,
+- w ćwiartce ikona jest pośrodku jej szerokości, między etykietą a końcem pasa narożnika; w polu
+  bocznym w lewym górnym rogu, obok narożnika, a etykieta pod nią mieści się w jednej linii,
+- etykieta (Label) nie zależy od ikony; brakujący plik po prostu nie jest rysowany (przyczyna na USB).
+
+Kartę montuje i pliki czyta osobne zadanie (rdzeń 1), więc ani ekran, ani magistrala nie czekają na
+kartę; ikona pojawia się kilka–kilkadziesiąt ms po ustawieniu. W pamięci (PSRAM) mieszczą się 24 ikony
+naraz (wymieniane te dawno niewidoczne). Ikona widoczna na ekranie, której nie udało się wczytać
+(brak karty, brak pliku, błąd odczytu), jest próbowana ponownie co 30 s — także montowanie karty.
+Zmieniony plik już wczytanej ikony pojawi się po restarcie. Na USB: `I (…) icons:
+/sdcard/icons/lampa.png: 48x48` albo przyczyna błędu. OLED-a ikony nie zmieniają.
+
+Gniazdo jest podłączone jak do SPI (MOSI 11, SCK 12, MISO 13, CS na ekspanderze, EXIO4), ale karta
+pracuje w trybie SD 1-bit (kontroler SDMMC: CMD 11, CLK 12, D0 13), a EXIO4 (D3) jest trzymane
+wysoko — jak w panelu RP2350 (SDIO). Sprawdzone z kartą 8 GB; karta 32 GB, działająca w panelu
+RP2350, nie odpowiadała tu w żadnym trybie (`sdmmc_card_init failed (0x107)`) — przy takim błędzie
+warto spróbować innej karty.
 
 ### Dodanie panelu do CLU
 
@@ -186,8 +216,12 @@ Test sprawdza na hoście:
   statystyki,
 - start (`test_main`), ekspander IO (`test_ch422g`), LCD (`test_display`), hook bootloadera
   (`test_rs485_idle`),
+- dekoder PNG (`test_png`): każdy typ koloru i głębia, filtry wierszy, przezroczystość, skalowanie,
+  negatyw, błędy i uszkodzone pliki (`fixtures/`, z `tools/gen_png_fixtures.py`),
+- pamięć ikon (`test_icons`): karta jako katalog na PC, brak / utrata karty i ponowienie, nazwy
+  plików od CLU, błędy plików, wymiana ikon niewidocznych,
 - ekran (`test_ui_model`, `test_ui`): renderowany przez prawdziwe LVGL i sprawdzany po pikselach —
-  układ, poświata i jej wygasanie, przerysowywanie tylko zmienionych obszarów, przyciemnienie,
+  układ, poświata i jej wygasanie, ikony, przerysowywanie tylko zmienionych obszarów, przyciemnienie,
   wygaszenie, przesuwanie obrazu, glify fontu dla wszystkich znaków etykiet,
 - dotyk (`test_gt911`, `test_touch`): progi GT911, tapnięcie, przytrzymanie, przeciągnięcie, gesty,
   kilka palców, środek OLED tylko dla gestów, połykanie budzącego dotyku,
@@ -198,8 +232,9 @@ Test sprawdza na hoście:
 Kod źródłowy projektu jest objęty licencją [AGPLv3](LICENSE.txt), z wyjątkiem komponentów
 zewnętrznych wymienionych niżej.
 
-- `fonts/NotoSans-Medium.ttf` i wygenerowany z niego `main/ui_font_noto_19.c` — font Noto Sans,
+- `fonts/NotoSans-Medium.ttf` i wygenerowane z niego `main/ui_font_noto_19.c`, `main/ui_font_noto_24.c` — font Noto Sans,
   [SIL Open Font License 1.1](fonts/OFL.txt).
+- `external/puff` — puff (Mark Adler, z zlib), licencja zlib (nagłówek `puff.h`).
 - LVGL (licencja MIT) i `esp_lvgl_port` (Apache 2.0), pobierane przez component manager.
 
 Opisy protokołów, na których opiera się firmware, pochodzą z
@@ -242,8 +277,9 @@ dopuszczalnym przez obowiązujące prawo.
 Project source code is licensed under [AGPLv3](LICENSE.txt), except for the third-party components
 listed below.
 
-- `fonts/NotoSans-Medium.ttf` and `main/ui_font_noto_19.c` generated from it — Noto Sans font,
+- `fonts/NotoSans-Medium.ttf` and `main/ui_font_noto_19.c`, `main/ui_font_noto_24.c` generated from it — Noto Sans font,
   [SIL Open Font License 1.1](fonts/OFL.txt).
+- `external/puff` — puff (Mark Adler, from zlib), zlib licence (`puff.h` header).
 - LVGL (MIT licence) and `esp_lvgl_port` (Apache 2.0), downloaded by the component manager.
 
 Protocol descriptions the firmware is based on come from

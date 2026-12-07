@@ -16,6 +16,7 @@ wynikają ze sprzętu płytki i są opisane niżej. Plan i stan prac: [TODO.md](
 - **Zdarzenia w CLU**: `OnSwitchOn`, `OnSwitchOff`, `OnChange`, `OnClick`, `OnShortPress`,
   `OnLongPress`, `OnHold` — CLU wylicza je ze zmian `Value`, jak w prawdziwym panelu.
 - **Etykieta** (`SetLabel`) w rogu przycisku, z polskimi znakami.
+- **Kolorowa ikona** (`SetIconA` / `SetIconB`) na przycisku — zob. [Ikony](#5-ikony-przycisków).
 - **Dioda przy przycisku**: zielona, czerwona, wyłączona; `ShowOK` / `ShowError` powodują miganie
   przez 2 s, po czym dioda wraca do poprzedniego koloru.
 - **Bistabilny włączony** świeci zieloną diodą, jeśli CLU nie ustawiło jej koloru.
@@ -70,8 +71,17 @@ wynikają ze sprzętu płytki i są opisane niżej. Plan i stan prac: [TODO.md](
 
 ## 5. Ikony przycisków
 
-Jeszcze nie ma (TODO.md, krok 6): pliki PNG z karty SD (`/icons/<nazwa>.png`, `~` = negatyw,
-IconB dla włączonego bistabilnego), jak w panelu RP2350.
+- Pliki **PNG z karty SD** (FAT32) w katalogu `/icons`: ikona `lampa` → `/icons/lampa.png`.
+- Prefiks `~` → **negatyw** (odwrócone kolory, przezroczystość bez zmian).
+- **IconB** dla przycisku bistabilnego z `Value` = 1, w każdym innym stanie **IconA**.
+- **Kolor i przezroczystość**; każdy typ koloru i głębia PNG, bez przeplotu; obraz do 96×96 px,
+  wyświetlany w rozmiarze maks. 64×64 (zmniejszany z zachowaniem proporcji).
+- W ćwiartce pośrodku jej szerokości, pod etykietą; w polu bocznym w lewym górnym rogu, etykieta
+  pod ikoną w jednej linii.
+- Wczytywanie przy pierwszym użyciu w osobnym zadaniu (ekran i magistrala nie czekają), 24 ikony
+  w pamięci naraz.
+- Brak karty, pliku albo błąd odczytu: ikona nie jest rysowana, a próba jej wczytania (i montowania
+  karty) ponawiana jest co 30 s.
 
 ## 6. Uśpienie ekranu
 
@@ -133,8 +143,7 @@ IconB dla włączonego bistabilnego), jak w panelu RP2350.
 
 ## 10. Czego brakuje
 
-- Ikony przycisków z karty SD (krok 6), aktualizacja firmware z karty SD (krok 7), buzzer (krok 8,
-  brak na płytce).
+- Aktualizacja firmware z karty SD (krok 7), buzzer (krok 8, brak na płytce).
 - Budzenie stuknięciem w obudowę (płytka nie ma IMU) — opcjonalnie czujnik zbliżenia na złączu I2C
   (krok 10).
 - Wgrywanie konfiguracji stron i przycisków z OM — strony mają stały układ; nazwy stron
@@ -153,6 +162,7 @@ Log ESP-IDF na porcie USB (CH343): `<poziom> (<ms od startu>) <tag>: <treść>`,
 - `rs485:` — co 5 s, jeśli przyszły nowe bajty albo linia RX była nisko: bajty, błędy UART, ramki
   dobre / złe, odpytania, wysłane ramki, adres, ostatnie odebrane bajty, próbki linii RX.
 - `tfbus:` — adres, DISCOVER, zmiany trybu, etykiety, ikony, nieobsłużone ramki.
+- `icons:` — montowanie karty, wczytane ikony (`/sdcard/icons/lampa.png: 48x48`) i błędy.
 - `temp:` — co 30 próbek surowy odczyt i odrzucone próbki — do kalibracji.
 - `touch:` — zapisane progi GT911; `ui:` — błędy podświetlenia.
 - `loop:` — najdłuższy krok w ostatnich 5 s, gdy trwał ≥ 20 ms: `tfbus` (tura magistrali z
@@ -180,3 +190,5 @@ Log ESP-IDF na porcie USB (CH343): `<poziom> (<ms od startu>) <tag>: <treść>`,
 - Każda wysłana ramka sprawdzana parserem ESP32 CLU (`external/clu-esp32`).
 - Logika panelu i protokół (`components/panel_core`) skopiowane z panelu RP2350.
 - Generator fontu UI: `tools/gen_fonts.sh` (lv_font_conv).
+- Dekoder PNG ikon (`components/panel_core/png_icon.c`) z testami i plikami testowymi
+  (`tools/gen_png_fixtures.py`) skopiowany z panelu RP2350.
