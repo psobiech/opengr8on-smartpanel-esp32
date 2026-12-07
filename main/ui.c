@@ -29,10 +29,10 @@ _Static_assert(UI_SCREEN_WIDTH == DISPLAY_H_RES && UI_SCREEN_HEIGHT == DISPLAY_V
 #define COLOR_DIM    0x000000
 #define DIM_OPACITY  (CONFIG_PANEL_DISPLAY_DIM_PERCENT * LV_OPA_COVER / 100) // menuconfig Display sleep
 
-// Montserrat with ASCII, Latin-1 and the Polish letters (tools/gen_fonts.sh): what ui_model_label()
-// lets through
-LV_FONT_DECLARE(ui_font_montserrat_20)
-#define TEXT_FONT (&ui_font_montserrat_20)
+// Noto Sans Medium (the RP2350 panel's font) with ASCII, Latin-1 and the Polish letters
+// (tools/gen_fonts.sh): what ui_model_label() lets through
+LV_FONT_DECLARE(ui_font_noto_19)
+#define TEXT_FONT (&ui_font_noto_19)
 
 static struct {
     panel_t *panel;

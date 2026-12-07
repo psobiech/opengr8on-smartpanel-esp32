@@ -35,6 +35,8 @@ static void test_clu_restart(void);
 static void test_press_across_page_change(void);
 static void test_negative_temperature(void);
 static void test_led_flash_during_flash(void);
+static void test_monostable_led(void);
+static void test_screen_methods_wake_display(void);
 static void test_gesture_text_centred(void);
 static void test_to_ascii(void);
 static void addressed_panel(panel_t *panel);
@@ -210,7 +212,13 @@ int main(int argc, char **argv)
     tx_reset();
     poll(panel, 0x12);
     check_tx("ProximityTimeout 1000 ms from the CLU: asleep after 1 s", "aa000e0000000000000000000080000024 ");
-    // the display stays asleep (and reported) for the tests below: panel_touch() does not wake it
+    tx_reset();
+    frame(panel, 0x12, 0x18, (const uint8_t[]){0x01, 0x00, LED_OFF}, 3); // LedSwitchOff, button 0
+    poll(panel, 0x12);
+    check_tx("a screen method (LED_CMD) wakes the display: ACK, then OnDisplayOn",
+             "aa0001ab aa000e0100000000000000000080000025 ");
+    // ProximityTimeout 60000 ms: the display stays on (no display records) for the tests below
+    frame(panel, 0x12, 0x31, (const uint8_t[22]){0x02, 0x60, 0xea}, 22);
 
     // ---- status: sensor frame (temperature in 0.1 C at bytes 7-8) on change, bare ACK otherwise ----
     panel_set_temp(panel, 23.20f);
@@ -590,6 +598,8 @@ int main(int argc, char **argv)
     test_press_across_page_change();
     test_negative_temperature();
     test_led_flash_during_flash();
+    test_monostable_led();
+    test_screen_methods_wake_display();
     test_gesture_text_centred();
     test_to_ascii();
 
@@ -823,6 +833,68 @@ static void test_led_flash_during_flash(void)
     now += 2100000;
     panel_tick(panel, now);
     check("both flashes over: red again", panel_slot_led(panel, 0, now) == LEDS_RED);
+}
+
+// Monostable without an LED_CMD: green while held and one flash phase (250 ms) after the release, so
+// a quick tap shows too; an LED the CLU set wins.
+static void test_monostable_led(void)
+{
+    static panel_t monostable_panel = {.transmit = on_tx, .log = on_log};
+    panel_t *panel = &monostable_panel;
+    addressed_panel(panel);
+    check("monostable at rest: LED off", panel_slot_led(panel, 0, now) == LEDS_OFF);
+    panel_touch(panel, 0, true, now);
+    check("monostable held: green", panel_slot_led(panel, 0, now + 2000000) == LEDS_GREEN);
+    now += 2000000;
+    panel_touch(panel, 0, false, now);
+    check("monostable released: green for one flash phase",
+          panel_slot_led(panel, 0, now + 249999) == LEDS_GREEN && panel_slot_led(panel, 0, now + 250000) == LEDS_OFF);
+    panel_touch(panel, 1, true, now);
+    panel_touch(panel, 1, false, now);
+    check("monostable quick tap: green too", panel_slot_led(panel, 1, now + 100000) == LEDS_GREEN);
+    frame(panel, 0x12, 0x18, (const uint8_t[]){0x04, 0x00, LED_RED}, 3); // button 2
+    panel_touch(panel, 2, true, now);
+    check("monostable held with an LED the CLU set: that LED", panel_slot_led(panel, 2, now) == LEDS_RED);
+    panel_touch(panel, 2, false, now);
+}
+
+// Every CLU method that changes what the screen shows wakes a sleeping display (as SwitchOnDisplay);
+// settings, the buzzer and a label sent again unchanged do not.
+static void test_screen_methods_wake_display(void)
+{
+    static panel_t sleepy_panel = {.transmit = on_tx, .log = on_log};
+    panel_t *panel = &sleepy_panel;
+    addressed_panel(panel);
+    static const struct {
+        const char *name;
+        uint8_t type;
+        uint8_t data[22];
+        size_t data_length;
+        bool wakes;
+    } cases[] = {
+        {"LED_CMD ShowOK", 0x18, {0x01, 0x00, LED_SHOW_OK}, 3, true},
+        {"PrintText", 0x31, {0x0a, 0, 0, 1, 'A'}, 22, true},
+        {"ClearScreen", 0x31, {0x04}, 22, true},
+        {"Draw", 0x31, {0x19}, 22, true},
+        {"DisplayContent", 0x31, {0x09}, 22, true},
+        {"SetPageNr", 0x31, {0x10, 2}, 22, true},
+        {"SetNextPage", 0x31, {0x17}, 22, true},
+        {"SetPrevPage", 0x31, {0x18}, 22, true},
+        {"Label changed", 0x30, {0x00, 0x0a, 'L', 'a', 'm', 'p', 'a'}, 22, true},
+        {"Label sent again", 0x30, {0x00, 0x0a, 'L', 'a', 'm', 'p', 'a'}, 22, false},
+        {"IconA changed", 0x30, {0x00, 0x00, 'b', 'u', 'l', 'b'}, 22, true},
+        {"ButtonsLEDMode", 0x31, {0x14, 1}, 22, false},
+        {"Beep", 0x31, {0x0f, 0xb8, 0x0b, 0x1e, 0x00, 0x08, 0x00}, 22, false},
+        {"SetPageNr 0 (ignored)", 0x31, {0x10, 0}, 22, false},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        panel->display_on = false;
+        panel->reported_display_on = false;
+        frame(panel, 0x12, cases[i].type, cases[i].data, cases[i].data_length);
+        char name[64];
+        snprintf(name, sizeof name, "%s %s the display", cases[i].name, cases[i].wakes ? "wakes" : "leaves");
+        check(name, panel->display_on == cases[i].wakes);
+    }
 }
 
 // Gesture icon text centred by its drawn width: a Polish letter is one glyph, not two bytes.

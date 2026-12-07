@@ -17,8 +17,8 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
   `stubs/` (ESP-IDF stand-ins: declarations only, each test defines the fakes it needs), `lv_conf.h`
   (the real LVGL from `managed_components/`, built by the Makefile: run `idf.py reconfigure` once)
 - `.github/workflows/firmware.yml` - CI: ESP-IDF build, host tests with the coverage gate, release on `v*` tags
-- `fonts/` - Montserrat-Medium.ttf (SIL OFL, `OFL.txt`); `tools/gen_fonts.sh` generates the UI fonts
-  `main/ui_font_montserrat_*.c` from it (committed; generated data, not in the coverage)
+- `fonts/` - NotoSans-Medium.ttf (SIL OFL, `OFL.txt`; the RP2350 panel's font); `tools/gen_fonts.sh`
+  generates the UI font `main/ui_font_noto_*.c` from it (committed; generated data, not in the coverage)
 - `external/clu-esp32` - git submodule (opengr8on-clu-esp32); host tests use its `clu_proto` as the
   CLU-side TFBUS parser
 - Goal: feature parity with smartpanel-rp2350 (its `FEATURES.md`) and the same look (`main/ui_draw.c` ports

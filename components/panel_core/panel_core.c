@@ -43,7 +43,7 @@ static void tfbus_cmd(panel_t *panel, const uint8_t *data, uint64_t now_us);
 static void step_page(panel_t *panel, int direction);
 static void show_page(panel_t *panel, int page);
 static void show_gesture(panel_t *panel, panel_gesture_t gesture, uint64_t now_us);
-static void display_block(panel_t *panel, const uint8_t *block);
+static void display_block(panel_t *panel, const uint8_t *block, uint64_t now_us);
 static void copy_str(char *dst, size_t cap, const uint8_t *src, size_t max_length);
 static void ack(panel_t *panel);
 static void send(panel_t *panel, const uint8_t *frame, size_t frame_length);
@@ -287,14 +287,15 @@ static void handle_frame(panel_t *panel, const uint8_t *frame, size_t frame_leng
         panel->address = 0;
         panel->last_poll_us = 0;
         return;
-    case 0x18: // LED_CMD mask_lo mask_hi cmd
+    case 0x18: // LED_CMD mask_lo mask_hi cmd (ShowOK / ShowError / SetLED*): wakes the display
+        display_wake(panel, now_us);
         apply_led(panel, (uint16_t)(frame[3] | frame[4] << 8), frame[5], now_us);
         break;
     case 0x31:
         tfbus_cmd(panel, frame + 3, now_us);
         break;
     case 0x30:
-        display_block(panel, frame + 3);
+        display_block(panel, frame + 3, now_us);
         break;
     case 0x17: // PANEL_BUTTON class config mask_lo mask_hi mode
         set_button_mode(panel, (uint16_t)(frame[3] | frame[4] << 8), frame[5]);
@@ -506,6 +507,7 @@ static void tfbus_cmd(panel_t *panel, const uint8_t *data, uint64_t now_us)
     switch (cmd) {
     case 0x00: display_wake(panel, now_us); break; // SwitchOnDisplay (ESP32 CLU driver)
     case 0x0a: { // PRINT_TEXT x y font text[16]
+        display_wake(panel, now_us);
         char text[17];
         copy_str(text, sizeof text, args + 3, 16);
         panel_oled_text(panel->oled_draw, args[0], args[1], args[2], text);
@@ -516,6 +518,7 @@ static void tfbus_cmd(panel_t *panel, const uint8_t *data, uint64_t now_us)
         break;
     }
     case 0x04: // ClearScreen: only this blanks the draw buffer; a shown freedraw screen goes blank too
+        display_wake(panel, now_us);
         memset(panel->oled_draw, 0, sizeof panel->oled_draw);
         if (panel->oled_mode == OLED_FREEDRAW) {
             memset(panel->oled_shown, 0, sizeof panel->oled_shown);
@@ -524,6 +527,7 @@ static void tfbus_cmd(panel_t *panel, const uint8_t *data, uint64_t now_us)
         break;
     case 0x09: // DisplayContent (ESP32 CLU driver)
     case 0x19: // Draw: show the draw buffer; it is kept, so later texts add to it
+        display_wake(panel, now_us);
         memcpy(panel->oled_shown, panel->oled_draw, sizeof panel->oled_shown);
         panel->draw_pending = false;
         panel->oled_mode = OLED_FREEDRAW;
@@ -544,11 +548,15 @@ static void tfbus_cmd(panel_t *panel, const uint8_t *data, uint64_t now_us)
     // SetPrevPage -> 0x18. They work in any PageControlMode. Init pass 2 sends PageNr 0: ignored.
     case 0x10:
         if (args[0] >= 1 && args[0] <= PANEL_PAGES) {
+            display_wake(panel, now_us);
             show_page(panel, args[0]);
         }
         break;
-    case 0x17: step_page(panel, +1); break;
-    case 0x18: step_page(panel, -1); break;
+    case 0x17:
+    case 0x18:
+        display_wake(panel, now_us);
+        step_page(panel, cmd == 0x17 ? +1 : -1);
+        break;
     case 0x01: case 0x0d: case 0x0e: case 0x11:                         // sens / gesture / page modes
     case 0x12: case 0x1a:                                                // page / button config (undecoded)
         break;
@@ -562,7 +570,8 @@ static void tfbus_cmd(panel_t *panel, const uint8_t *data, uint64_t now_us)
 // DISPLAY_BLOCK (0x30): chan sub data[20]. Button config: chan = button, sub 0x00 / 0x01 / 0x0a
 // (IconA / IconB guessed from the init order, Label confirmed). chan 0 sub 2..5 = PANEL gesture
 // icons. The button icons are drawn by the board on the button (panel_slot_icon), not on the OLED.
-static void display_block(panel_t *panel, const uint8_t *block)
+// A changed label or icon wakes the display (the same one sent again does not).
+static void display_block(panel_t *panel, const uint8_t *block, uint64_t now_us)
 {
     uint8_t channel = block[0], sub = block[1];
     const uint8_t *block_data = block + 2;
@@ -579,6 +588,7 @@ static void display_block(panel_t *panel, const uint8_t *block)
         memcpy(previous, dst, sizeof previous);
         copy_str(dst, 17, block_data, 16);
         if (strcmp(previous, dst) != 0) {
+            display_wake(panel, now_us);
             panel->version++;
             logf_(panel, PANEL_LOG_INFO, "button %d %s \"%s\"", channel, sub == 0x0a ? "Label" : sub == 0x00 ? "IconA" : "IconB", dst);
         }
@@ -639,6 +649,7 @@ void panel_touch(panel_t *panel, int slot, bool down, uint64_t now_us)
         int button = panel->slot_button[slot];
         if (panel->button_mode[button] == BUTTON_MODE_MONOSTABLE && !button_held(panel, button)) {
             set_button_value(panel, button, false);
+            panel->monostable_led_until_us[button] = now_us + LED_FLASH_PHASE_US;
         }
     }
     panel->version++;
@@ -776,9 +787,14 @@ led_state_t panel_slot_led(const panel_t *panel, int slot, uint64_t now_us)
         return lit ? (state == LEDS_FLASH_GREEN ? LEDS_GREEN : LEDS_RED) : LEDS_OFF;
     }
     // The real CLU sends no LED_CMD when a bistable button toggles (capture 2026-11-25): the panel
-    // shows the ON state itself, unless the CLU set the LED.
-    if (state == LEDS_OFF && panel->button_mode[button] == BUTTON_MODE_BISTABLE &&
-        (panel->button_values & (1u << button))) {
+    // shows the ON state itself, unless the CLU set the LED. A monostable button likewise while held
+    // (Value 1) and one flash phase after the release.
+    bool on = panel->button_values & (1u << button);
+    if (state == LEDS_OFF && panel->button_mode[button] == BUTTON_MODE_BISTABLE && on) {
+        return LEDS_GREEN;
+    }
+    if (state == LEDS_OFF && panel->button_mode[button] == BUTTON_MODE_MONOSTABLE &&
+        (on || (int64_t)(now_us - panel->monostable_led_until_us[button]) < 0)) {
         return LEDS_GREEN;
     }
     return state;

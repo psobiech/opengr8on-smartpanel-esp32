@@ -105,8 +105,8 @@ static void test_start(void)
     lv_obj_get_coords(s_ui.label[3], &bottom_right);
     check("layout: labels after the bracket arm, towards the middle, centred on the corner's text line",
           top_left.x1 == UI_LABEL_X && bottom_right.x2 == WIDTH - 1 - UI_LABEL_X &&
-              (top_left.y1 + top_left.y2) / 2 == UI_LABEL_CENTRE_Y &&
-              (bottom_right.y1 + bottom_right.y2) / 2 == HEIGHT - UI_LABEL_CENTRE_Y);
+              top_left.y1 == UI_LABEL_CENTRE_Y - lv_font_get_line_height(TEXT_FONT) / 2 &&
+              bottom_right.y1 == HEIGHT - UI_LABEL_CENTRE_Y - lv_font_get_line_height(TEXT_FONT) / 2);
     check("layout: bezel around the OLED (its edge lighter than the dots' fill)",
           blue_of(pixel_at(UI_BEZEL_X, HEIGHT / 2)) > blue_of(pixel_at(UI_BEZEL_X + 5, HEIGHT / 2)));
     check("layout: divider between the top and bottom quadrants, beside the bezel",

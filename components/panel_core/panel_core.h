@@ -91,6 +91,7 @@ typedef struct {
     uint64_t slot_release_us[PANEL_SLOTS]; // when each slot was last released (the board fades its press highlight)
     uint8_t button_mode[PANEL_BUTTONS]; // BUTTON_MODE_*
     uint16_t button_values;       // PANEL_BUTTON Value, bit per button
+    uint64_t monostable_led_until_us[PANEL_BUTTONS]; // a released monostable button stays green until then
     char label[PANEL_BUTTONS][17];
     char icon_a[PANEL_BUTTONS][17]; // IconA: shown while Value is 0 (and always in monostable mode)
     char icon_b[PANEL_BUTTONS][17]; // IconB: shown while a bistable button's Value is 1
@@ -158,7 +159,9 @@ int panel_slot_button(const panel_t *panel, int slot);
 // Icon file name for a slot right now: IconB while the button is bistable and its Value is 1 (if
 // set), IconA otherwise. "" = none; a leading '~' asks for the negative.
 const char *panel_slot_icon(const panel_t *panel, int slot);
-// Effective LED color for a slot right now (flash phases resolved).
+// Effective LED color for a slot right now (flash phases resolved). Unless the CLU set the LED: green
+// while a bistable button is ON, and while a monostable button is held (at least one flash phase after
+// the release, so a quick tap shows too).
 led_state_t panel_slot_led(const panel_t *panel, int slot, uint64_t now_us);
 bool panel_oled_pixel(const panel_t *panel, int x, int y);
 
