@@ -28,9 +28,11 @@ extern "C" {
 #define PANEL_FW_API_VER   0x04
 #define PANEL_SN_PREFIX    0x0f050000u
 
-#define PANEL_BUTTONS      16 // PANEL_BUTTON objects (4 per page)
-#define PANEL_SLOTS        4  // physical touch fields
-#define PANEL_PAGES        4
+#define PANEL_BUTTONS      16 // PANEL_BUTTON objects
+#define PANEL_PAGE_SLOTS   4  // touch fields that show the current page's buttons (slots 0..3)
+#define PANEL_SIDE_SLOTS   4  // touch fields that always show the last buttons, after the pages' (slots 4..7)
+#define PANEL_SLOTS        (PANEL_PAGE_SLOTS + PANEL_SIDE_SLOTS) // physical touch fields
+#define PANEL_PAGES        3  // pages of PANEL_PAGE_SLOTS buttons; the side slots show the rest
 #define OLED_W             128
 #define OLED_H             64
 
@@ -100,7 +102,7 @@ typedef struct {
     uint64_t led_flash_until_us[PANEL_BUTTONS];
     led_state_t led_after[PANEL_BUTTONS];
     // panel settings (TFBUS_CMD 0x31 feature commands; see panel_core.c for the mapping)
-    uint8_t page;                 // 1..4
+    uint8_t page;                 // 1..PANEL_PAGES
     bool buzzer_on;
     uint8_t buttons_led_mode;     // 0 off, 1 location LEDs on, 2 for active
     uint8_t page_control_mode;    // 0 command, 1 gesture/command
@@ -136,7 +138,8 @@ void panel_rx(panel_t *panel, const uint8_t *data, size_t data_length, uint64_t 
 // Call periodically (>= every 1 ms): ends frames on line idle, hold events, LED flash, timeouts.
 void panel_tick(panel_t *panel, uint64_t now_us);
 
-// Physical touch field (0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right).
+// Physical touch field: the page's 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right; the side
+// fields 4..7, top to bottom.
 void panel_touch(panel_t *panel, int slot, bool down, uint64_t now_us);
 // Release a pressed field because the touch turned into a swipe. The CLU derives its events from
 // Value, so for it this is an ordinary release.
@@ -154,7 +157,7 @@ bool panel_display_touch(panel_t *panel, uint64_t now_us);
 
 void panel_set_temp(panel_t *panel, float celsius);
 
-// Button index shown on a slot of the current page.
+// Button index shown on a slot: a page slot's on the current page, a side slot's on every page.
 int panel_slot_button(const panel_t *panel, int slot);
 // Icon file name for a slot right now: IconB while the button is bistable and its Value is 1 (if
 // set), IconA otherwise. "" = none; a leading '~' asks for the negative.

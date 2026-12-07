@@ -1,7 +1,8 @@
 // The screen on LVGL, the RP2350 panel's UI laid out for 800x480 (ui_draw.h): one screen-sized
-// canvas with the pixels ui_draw.c draws (background, corner brackets with LED and press glow, OLED
-// in its bezel, page dots, link dot), LVGL labels over it for the text (button labels in the corners,
-// the status line), so the labels keep the Polish letters. Built once; afterwards a region is drawn
+// canvas with the pixels ui_draw.c draws (background, corner brackets with LED and press glow for the
+// main area's quadrants and the side fields, OLED in its bezel, page dots, link dot), LVGL labels over it
+// for the text (button labels beside the brackets, the status line), so the labels keep the Polish
+// letters. Built once; afterwards a region is drawn
 // again and redrawn by LVGL only when what it shows changed. Display sleep (ui_model.h): a dark layer
 // over it all while dimmed, the backlight off while blank, the whole screen shifted by a few pixels
 // meanwhile. The UI owns the backlight: on with the first frame. Everything here runs with the LVGL
@@ -23,8 +24,6 @@
 #include "lvgl.h"
 #include "ui_draw.h"
 #include "ui_model.h"
-
-_Static_assert(UI_SCREEN_WIDTH == DISPLAY_H_RES && UI_SCREEN_HEIGHT == DISPLAY_V_RES, "ui_draw.h: the panel's size");
 
 #define COLOR_SCREEN 0x06080e // behind the canvas: only the edges the pixel shift uncovers
 #define COLOR_DIM    0x000000
@@ -100,19 +99,30 @@ void ui_start(panel_t *panel, SemaphoreHandle_t panel_lock)
     lvgl_port_unlock();
 }
 
-// Slot 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right: one line ("..." when longer) after
-// the bracket's horizontal arm, towards the middle.
+// Slot 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right of the main area: one line ("..."
+// when longer) after the bracket's horizontal arm, towards the middle. 4..7, the side fields (too
+// narrow beside the bracket): under it, centred, up to UI_SIDE_LABEL_LINES lines.
 static void build_label(lv_obj_t *parent, int slot)
 {
-    const bool right = slot & 1;
-    const bool bottom = slot & 2;
     lv_obj_t *label = create_label(parent, UI_COLOR_TEXT_DIM);
-    lv_obj_set_width(label, UI_LABEL_MAX_WIDTH);
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_align(label, right ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
-    const int32_t centre_y = bottom ? UI_SCREEN_HEIGHT - UI_LABEL_CENTRE_Y : UI_LABEL_CENTRE_Y;
-    lv_obj_set_pos(label, right ? UI_SCREEN_WIDTH - UI_LABEL_X - UI_LABEL_MAX_WIDTH : UI_LABEL_X,
-                   centre_y - lv_font_get_line_height(TEXT_FONT) / 2);
+    const int32_t line_height = lv_font_get_line_height(TEXT_FONT);
+    if (slot >= PANEL_PAGE_SLOTS) {
+        const int32_t field_top = (slot - PANEL_PAGE_SLOTS) * UI_SIDE_FIELD_SIZE;
+        const int32_t label_height = UI_SIDE_LABEL_LINES * line_height;
+        lv_obj_set_size(label, UI_SIDE_LABEL_WIDTH, label_height);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_pos(label, UI_SIDE_X + UI_SIDE_DIVIDER_WIDTH + UI_CORNER_INSET,
+                       field_top + UI_SIDE_LABEL_BOTTOM - label_height);
+    } else {
+        const bool right = slot & 1;
+        const bool bottom = slot & 2;
+        lv_obj_set_width(label, UI_LABEL_MAX_WIDTH);
+        lv_obj_set_style_text_align(label, right ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+        const int32_t centre_y = bottom ? UI_SCREEN_HEIGHT - UI_LABEL_CENTRE_Y : UI_LABEL_CENTRE_Y;
+        lv_obj_set_pos(label, right ? UI_MAIN_END - UI_LABEL_X - UI_LABEL_MAX_WIDTH : UI_MAIN_X + UI_LABEL_X,
+                       centre_y - line_height / 2);
+    }
     s_ui.label[slot] = label;
 }
 

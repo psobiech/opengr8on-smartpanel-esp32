@@ -23,13 +23,18 @@ Lista funkcji: [FEATURES.md](FEATURES.md). Plan i stan prac: [TODO.md](TODO.md).
 
 Ekran odwzorowuje panel w nowoczesnej formie (wygląd panelu RP2350, rozłożony na 800×480):
 
-- **„OLED” 128×64** pośrodku, skalowany 3× z wyglądem matrycy punktowej. CLU rysuje na nim tekst i
-  grafikę tak jak na prawdziwym panelu (`PrintText`, `Draw`), fontem bitmapowym 5×7.
-- **Cztery ćwiartki dotykowe** (sloty 1–4) zajmują cały ekran, łącznie z obszarem OLED. Każda ma w
-  rogu ekranu delikatny narożnik, etykietę przycisku (z CLU, z polskimi znakami) i zieloną/czerwoną
+- **„OLED” 128×64** pośrodku głównego obszaru (680×480, po lewej), skalowany 3× z wyglądem matrycy punktowej.
+  CLU rysuje na nim tekst i grafikę tak jak na prawdziwym panelu (`PrintText`, `Draw`), fontem
+  bitmapowym 5×7.
+- **Cztery ćwiartki dotykowe** strony zajmują cały główny obszar, łącznie z obszarem OLED. Każda ma w
+  rogu delikatny narożnik, etykietę przycisku (z CLU, z polskimi znakami) i zieloną/czerwoną
   diodę. Wciśnięta ćwiartka podświetla narożnik i poświatę w rogu.
-- **Strony**: przesunięcie palcem w lewo/prawo (> 80 px) przełącza stronę; 4 strony × 4 przyciski =
-  `PANEL_BUTTON` 1–16. Wskaźnik strony jest nad OLED-em.
+- **Cztery kwadratowe pola boczne** w kolumnie po prawej (120×120 każde): przyciski `PANEL_BUTTON`
+  13–16, widoczne zawsze, na każdej stronie; narożnik z diodą w prawym górnym rogu, etykieta pod nim
+  (do 2 linii).
+- **Strony**: przesunięcie palcem w lewo/prawo (> 80 px) przełącza stronę; 3 strony × 4 przyciski =
+  `PANEL_BUTTON` 1–12 (czwartą stronę prawdziwego panelu zastępują pola boczne). Wskaźnik strony
+  jest nad OLED-em.
 - **Pasek stanu** pod OLED-em: połączenie z CLU, adres RS485, temperatura; dopóki CLU nie nada
   adresu — numer seryjny.
 

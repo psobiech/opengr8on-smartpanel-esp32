@@ -53,7 +53,7 @@ typedef struct {
 } ui_slot_model_t;
 
 typedef struct {
-    ui_slot_model_t slot[PANEL_SLOTS]; // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
+    ui_slot_model_t slot[PANEL_SLOTS]; // the page's 0 top-left .. 3 bottom-right, the side fields 4..7
     uint8_t page;                      // 1..PANEL_PAGES
     ui_link_t link;
     uint8_t address;

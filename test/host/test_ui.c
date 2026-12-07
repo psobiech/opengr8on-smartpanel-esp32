@@ -1,7 +1,8 @@
 // Host tests for the screen (main/ui.c, included; main/ui_draw.c linked) rendered by the real LVGL into
 // an 800x480 RGB565 frame, from the real UI model and panel core: start-up under the LVGL lock with
 // the panel read under the panel lock, the RP2350 panel's look (dark dithered background, corner
-// brackets with LED, location LED and press glow, labels dim at rest and bright while held, OLED dots
+// brackets with LED, location LED and press glow in the main area's corners and on the side fields,
+// labels dim at rest and bright while held, OLED dots
 // with halo in the bezel, page pill and dots, link dot and status line), redraw only on a change, the
 // refresh timer period, display sleep (dim layer, backlight, pixel shift). The LVGL port, the locks
 // and the backlight are faked.
@@ -16,8 +17,9 @@
 #define TEST_SERIAL 0x0f05e9cau // 252045770
 #define NOW_US      100000000ll
 #define WIDTH       UI_SCREEN_WIDTH
+#define MAIN_RIGHT  (UI_MAIN_END - 1) // the main area's last column
 #define HEIGHT      UI_SCREEN_HEIGHT
-// Pixels on the bracket's horizontal arm, the LED centre, the link dot centre (from the screen corner)
+// Pixels on the bracket's horizontal arm, the LED centre (from the field's corner), the link dot centre
 #define BRACKET_X   27
 #define BRACKET_Y   14
 #define LED_CENTRE  24
@@ -102,20 +104,38 @@ static void test_start(void)
           block_blue(100, HEIGHT / 2 + 4) > block_blue(100, HEIGHT - 8));
     check("start: background dithered, no bands", block_dithered(100, 200));
     check("layout: one canvas over the whole screen", coords_are(s_ui.canvas, 0, 0, WIDTH - 1, HEIGHT - 1));
+    const int32_t half_line = lv_font_get_line_height(TEXT_FONT) / 2;
     lv_area_t top_left;
     lv_area_t bottom_right;
     lv_obj_get_coords(s_ui.label[0], &top_left);
     lv_obj_get_coords(s_ui.label[3], &bottom_right);
-    check("layout: labels after the bracket arm, towards the middle, centred on the corner's text line",
-          top_left.x1 == UI_LABEL_X && bottom_right.x2 == WIDTH - 1 - UI_LABEL_X &&
-              top_left.y1 == UI_LABEL_CENTRE_Y - lv_font_get_line_height(TEXT_FONT) / 2 &&
-              bottom_right.y1 == HEIGHT - UI_LABEL_CENTRE_Y - lv_font_get_line_height(TEXT_FONT) / 2);
-    check("layout: bezel around the OLED (its edge lighter than the dots' fill)",
-          blue_of(pixel_at(UI_BEZEL_X, HEIGHT / 2)) > blue_of(pixel_at(UI_BEZEL_X + 5, HEIGHT / 2)));
+    check("layout: labels after the bracket arm, towards the main area's middle, centred on the corner's text line",
+          top_left.x1 == UI_MAIN_X + UI_LABEL_X && bottom_right.x2 == MAIN_RIGHT - UI_LABEL_X &&
+              top_left.y1 == UI_LABEL_CENTRE_Y - half_line && bottom_right.y1 == HEIGHT - UI_LABEL_CENTRE_Y - half_line);
+    lv_area_t first_side;
+    lv_area_t last_side;
+    lv_obj_get_coords(s_ui.label[PANEL_PAGE_SLOTS], &first_side);
+    lv_obj_get_coords(s_ui.label[PANEL_SLOTS - 1], &last_side);
+    check("layout: side fields square, 120x120, one under another on the right; the main area the rest",
+          UI_SIDE_FIELD_SIZE == 120 && UI_MAIN_X == 0 && UI_MAIN_WIDTH == 680 && UI_SIDE_X == 680);
+    check("layout: side labels under the bracket, 2 lines, centred between the insets, in each field",
+          first_side.x1 == UI_SIDE_X + 2 + UI_CORNER_INSET && first_side.x2 == WIDTH - 1 - UI_CORNER_INSET &&
+              first_side.y1 == UI_SIDE_LABEL_BOTTOM - 2 * lv_font_get_line_height(TEXT_FONT) &&
+              first_side.y1 > UI_CORNER_INSET + 26 && first_side.y2 == UI_SIDE_LABEL_BOTTOM - 1 &&
+              last_side.y2 == 3 * 120 + UI_SIDE_LABEL_BOTTOM - 1 &&
+              lv_obj_get_style_text_align(s_ui.label[PANEL_PAGE_SLOTS], LV_PART_MAIN) == LV_TEXT_ALIGN_CENTER);
+    check("layout: bezel around the OLED (its edge lighter than the dots' fill), in the main area's middle",
+          blue_of(pixel_at(UI_BEZEL_X, HEIGHT / 2)) > blue_of(pixel_at(UI_BEZEL_X + 5, HEIGHT / 2)) &&
+              UI_BEZEL_X - UI_MAIN_X == UI_MAIN_END - (UI_BEZEL_X + UI_BEZEL_WIDTH));
     check("layout: divider between the top and bottom quadrants, beside the bezel",
-          blue_of(pixel_at(4, HEIGHT / 2)) > blue_of(pixel_at(4, HEIGHT / 2 + 4)));
+          blue_of(pixel_at(UI_MAIN_X + 4, HEIGHT / 2)) > blue_of(pixel_at(UI_MAIN_X + 4, HEIGHT / 2 + 4)));
     check("layout: divider between the left and right quadrants, in the corner bands",
-          blue_of(pixel_at(UI_CORNER_WIDTH - 1, 8)) > blue_of(pixel_at(UI_CORNER_WIDTH - 5, 8)));
+          blue_of(pixel_at(UI_MAIN_CENTRE_X - 1, 8)) > blue_of(pixel_at(UI_MAIN_CENTRE_X - 5, 8)));
+    check("layout: dividers between the side fields, on each one's last row",
+          blue_of(pixel_at(WIDTH - 5, 119)) > blue_of(pixel_at(WIDTH - 5, 116)) &&
+              blue_of(pixel_at(WIDTH - 5, 359)) > blue_of(pixel_at(WIDTH - 5, 356)));
+    check("layout: divider between the side column and the main area",
+          blue_of(pixel_at(UI_SIDE_X, 200)) > blue_of(pixel_at(UI_SIDE_X - 4, 200)));
     check("start: the SN shown while waiting for the CLU", label_is(s_ui.identity, "waiting for CLU  |  SN 252045770"));
     lv_area_t identity;
     lv_obj_get_coords(s_ui.identity, &identity);
@@ -200,46 +220,69 @@ static void test_temperature(void)
 }
 
 // Bracket, LED, location LED, labels; the press glow and its fade (bottom-right held, bottom-left at
-// rest for comparison: same rows).
+// rest for comparison: same rows). The side fields the same, from each field's top-right corner.
 static void test_corners(void)
 {
+    const int32_t left_x = UI_MAIN_X; // the main area's left corners
+    const int32_t held_side_top = 2 * 120; // side field 2 (slot 6)
+    const int32_t side_bracket_x = WIDTH - 1 - BRACKET_X;
+    const int32_t side_glow_x = WIDTH - 1 - 43;
     refresh();
     render();
-    const int32_t held_bracket_x = WIDTH - 1 - BRACKET_X;
+    const int32_t held_bracket_x = MAIN_RIGHT - BRACKET_X;
     const int32_t held_bracket_y = HEIGHT - 1 - BRACKET_Y;
     const uint16_t rest_bracket = pixel_at(held_bracket_x, held_bracket_y);
+    const int rest_side_blue = block_blue(side_glow_x, held_side_top + 60);
     check("corners: a faint bracket at rest",
-          blue_of(pixel_at(BRACKET_X, BRACKET_Y)) > blue_of(pixel_at(BRACKET_X + 72, BRACKET_Y)) + 2 &&
+          blue_of(pixel_at(left_x + BRACKET_X, BRACKET_Y)) > blue_of(pixel_at(left_x + BRACKET_X + 72, BRACKET_Y)) + 2 &&
               !accent(rest_bracket));
+    check("corners: a side field's faint bracket at rest",
+          blue_of(pixel_at(side_bracket_x, held_side_top + BRACKET_Y)) >
+                  blue_of(pixel_at(side_bracket_x - 60, held_side_top + BRACKET_Y)) + 2 &&
+              !accent(pixel_at(side_bracket_x, held_side_top + BRACKET_Y)));
 
     strcpy(s_test_panel.label[0], "Salon");
     strcpy(s_test_panel.label[3], "Kuchnia");
+    strcpy(s_test_panel.label[12], "Brama");
     s_test_panel.led[0] = LEDS_GREEN;
     s_test_panel.led[1] = LEDS_RED;
     s_test_panel.led[2] = LEDS_OFF;
+    s_test_panel.led[13] = LEDS_GREEN;
     s_test_panel.buttons_led_mode = 1;
     s_test_panel.slot_down[3] = true;
+    s_test_panel.slot_down[6] = true;
     refresh();
     render();
     check("corners: labels of the page's buttons", label_is(s_ui.label[0], "Salon") &&
                                                        label_is(s_ui.label[3], "Kuchnia") &&
                                                        label_is(s_ui.label[1], ""));
-    uint16_t green_led = pixel_at(LED_CENTRE, LED_CENTRE);
-    uint16_t red_led = pixel_at(WIDTH - 1 - LED_CENTRE, LED_CENTRE);
-    uint16_t locate_led = pixel_at(LED_CENTRE, HEIGHT - 1 - LED_CENTRE);
+    check("corners: the side fields' labels, buttons 12..15", label_is(s_ui.label[4], "Brama") &&
+                                                                 label_is(s_ui.label[5], ""));
+    uint16_t green_led = pixel_at(left_x + LED_CENTRE, LED_CENTRE);
+    uint16_t red_led = pixel_at(MAIN_RIGHT - LED_CENTRE, LED_CENTRE);
+    uint16_t locate_led = pixel_at(left_x + LED_CENTRE, HEIGHT - 1 - LED_CENTRE);
+    uint16_t side_led = pixel_at(WIDTH - 1 - LED_CENTRE, 120 + LED_CENTRE);
     check("corners: green and red LEDs in the bracket's crook",
           green_of(green_led) > 50 && red_of(green_led) < 16 && red_of(red_led) > 28 && green_of(red_led) < 40);
-    check("corners: the LED's halo", green_of(pixel_at(LED_CENTRE + 10, LED_CENTRE)) >
-                                         green_of(pixel_at(LED_CENTRE - 20, LED_CENTRE)));
+    check("corners: a side field's LED in its bracket's crook", green_of(side_led) > 50 && red_of(side_led) < 16);
+    check("corners: the LED's halo", green_of(pixel_at(left_x + LED_CENTRE + 10, LED_CENTRE)) >
+                                         green_of(pixel_at(left_x + LED_CENTRE - 20, LED_CENTRE)));
     check("corners: an LED off shows the location LED (ButtonsLEDMode 1)", blue_of(locate_led) >= 7);
 
     check("corners: the held bracket lights up in the accent colour", accent(pixel_at(held_bracket_x, held_bracket_y)));
     // 40..43 px from the side edge, 60..63 px from the bottom edge
     const int32_t glow_y = HEIGHT - 1 - 63;
-    int held_blue = block_blue(WIDTH - 1 - 43, glow_y);
-    int rest_blue = block_blue(40, glow_y);
+    int held_blue = block_blue(MAIN_RIGHT - 43, glow_y);
+    int rest_blue = block_blue(left_x + 40, glow_y);
     check("corners: glow from the held corner", held_blue > rest_blue);
-    check("corners: the glow dithered, no bands", block_dithered(WIDTH - 1 - 80, HEIGHT - 1 - 80));
+    check("corners: a held side field glows from its corner, its bracket in the accent colour",
+          block_blue(side_glow_x, held_side_top + 60) > rest_side_blue &&
+              accent(pixel_at(side_bracket_x, held_side_top + BRACKET_Y)));
+    ui_rect_t side_box = ui_draw_corner(s_screen_pixels, 6, &s_ui.shown.slot[6]);
+    check("corners: a side field's box ends before the divider to the main area",
+          side_box.left == UI_SIDE_X + 2 && side_box.top == held_side_top && side_box.width == UI_SIDE_WIDTH - 2 &&
+              side_box.height == UI_CORNER_HEIGHT);
+    check("corners: the glow dithered, no bands", block_dithered(MAIN_RIGHT - 80, HEIGHT - 1 - 80));
     check("corners: held label bright and opaque, the others dim",
           text_color_near(s_ui.label[3], UI_COLOR_TEXT) &&
               lv_obj_get_style_text_opa(s_ui.label[3], LV_PART_MAIN) == LV_OPA_COVER &&
@@ -247,10 +290,11 @@ static void test_corners(void)
               lv_obj_get_style_text_opa(s_ui.label[0], LV_PART_MAIN) == UI_LABEL_REST_OPACITY);
 
     s_test_panel.slot_down[3] = false;
+    s_test_panel.slot_down[6] = false;
     s_test_panel.slot_release_us[3] = NOW_US - UI_GLOW_FADE_US / 2;
     refresh();
     render();
-    int fading_blue = block_blue(WIDTH - 1 - 43, glow_y);
+    int fading_blue = block_blue(MAIN_RIGHT - 43, glow_y);
     check("corners: half way through the fade, a fainter glow", fading_blue < held_blue && fading_blue > rest_blue);
 
     s_test_panel.buttons_led_mode = 0;
@@ -258,11 +302,11 @@ static void test_corners(void)
     refresh();
     render();
     check("corners: without location LEDs an LED off is not drawn",
-          pixel_at(LED_CENTRE, HEIGHT - 1 - LED_CENTRE) == pixel_at(LED_CENTRE + 4, HEIGHT - 1 - LED_CENTRE));
+          pixel_at(left_x + LED_CENTRE, HEIGHT - 1 - LED_CENTRE) == pixel_at(left_x + LED_CENTRE + 4, HEIGHT - 1 - LED_CENTRE));
     check("corners: faded out, the corner as at rest", pixel_at(held_bracket_x, held_bracket_y) == rest_bracket &&
                                                            text_color_near(s_ui.label[3], UI_COLOR_TEXT_DIM));
     s_test_panel.slot_release_us[3] = 0;
-    for (int button = 0; button < 4; button++) {
+    for (int button = 0; button < PANEL_BUTTONS; button++) {
         s_test_panel.label[button][0] = '\0';
         s_test_panel.led[button] = LEDS_OFF;
     }
@@ -293,7 +337,8 @@ static void test_oled(void)
     check("OLED: cleared", dark(pixel_at(UI_OLED_X, UI_OLED_Y)) && dark(pixel_at(UI_OLED_X + 381, UI_OLED_Y + 189)));
 }
 
-// 4 pages: a 22 px pill for the current one, 7 px dots, 10 px apart, centred (x 363..435).
+// 3 pages: a 22 px pill for the current one, 7 px dots, 10 px apart, centred over the OLED
+// (x 312..367).
 static void test_pages(void)
 {
     const int32_t dots_centre_y = UI_DOTS_Y + UI_DOTS_HEIGHT / 2;
@@ -301,12 +346,14 @@ static void test_pages(void)
     refresh();
     render();
     check("pages: the current page a pill in the accent colour, the others grey dots",
-          accent(pixel_at(390, dots_centre_y)) && !accent(pixel_at(366, dots_centre_y)) &&
-              blue_of(pixel_at(366, dots_centre_y)) > 9 && !accent(pixel_at(432, dots_centre_y)));
+          accent(pixel_at(340, dots_centre_y)) && !accent(pixel_at(315, dots_centre_y)) &&
+              blue_of(pixel_at(315, dots_centre_y)) > 9 && !accent(pixel_at(364, dots_centre_y)) &&
+              blue_of(pixel_at(364, dots_centre_y)) > 9);
+    check("pages: nothing after the third", dark(pixel_at(374, dots_centre_y)));
     s_test_panel.page = 1;
     refresh();
     render();
-    check("pages: the pill moves", accent(pixel_at(366, dots_centre_y)) && dark(pixel_at(392, dots_centre_y)));
+    check("pages: the pill moves", accent(pixel_at(315, dots_centre_y)) && dark(pixel_at(342, dots_centre_y)));
 }
 
 // The model is compared with what is shown: an unchanged panel leaves the widgets alone, a region
@@ -321,10 +368,12 @@ static void test_redraw_only_on_change(void)
     check("redraw: the panel still read under its lock", strcmp(s_calls, "panel lock; time; panel unlock; ") == 0);
 
     const uint32_t oled_origin = UI_OLED_Y * WIDTH + UI_OLED_X;
-    const uint32_t corner_pixel = 60 * WIDTH + 100; // in the corner box (ui_draw.c)
-    const uint32_t band_pixel = 60 * WIDTH + 300;   // beyond it: background only
+    const uint32_t corner_pixel = 60 * WIDTH + UI_MAIN_X + 100; // in the corner box (ui_draw.c)
+    const uint32_t band_pixel = 60 * WIDTH + UI_MAIN_X + 200;   // beyond it: background only
+    const uint32_t side_pixel = 60 * WIDTH + WIDTH - 1 - 100;   // in side field 0's corner box
     s_screen_pixels[oled_origin] = 0x1234;
     s_screen_pixels[corner_pixel] = 0x1234;
+    s_screen_pixels[side_pixel] = 0x1234;
     s_test_panel.address = 7;
     refresh();
     check("redraw: changed state shown, the unchanged OLED and corners not drawn again",
@@ -337,6 +386,11 @@ static void test_redraw_only_on_change(void)
     check("redraw: changed OLED and corner drawn again, only the corner box (fast enough for the fade)",
           s_screen_pixels[oled_origin] != 0x1234 && s_screen_pixels[corner_pixel] != 0x1234 &&
               s_screen_pixels[band_pixel] == 0x1234);
+    check("redraw: the unchanged side field not drawn again", s_screen_pixels[side_pixel] == 0x1234);
+    strcpy(s_test_panel.label[12], "y");
+    refresh();
+    check("redraw: a changed side field drawn again", s_screen_pixels[side_pixel] != 0x1234);
+    s_test_panel.label[12][0] = '\0';
     s_test_panel.label[0][0] = '\0';
     s_test_panel.address = 0;
     memset(s_test_panel.oled_shown, 0, sizeof s_test_panel.oled_shown);
@@ -392,7 +446,7 @@ static void test_sleep(void)
     lv_area_t label;
     lv_obj_get_coords(s_ui.label[0], &label);
     check("dim: the whole screen shifted by the first pixel-shift step",
-          coords_are(s_ui.canvas, -2, -2, WIDTH - 3, HEIGHT - 3) && label.x1 == UI_LABEL_X - 2);
+          coords_are(s_ui.canvas, -2, -2, WIDTH - 3, HEIGHT - 3) && label.x1 == UI_MAIN_X + UI_LABEL_X - 2);
 
     s_test_panel.display_off_us = NOW_US - UI_BLANK_AFTER_US;
     s_calls[0] = '\0';

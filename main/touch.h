@@ -1,6 +1,6 @@
-// Touch: the GT911's fingers turned into presses of the 4 fields and swipe gestures for the panel
-// core, as on the RP2350 panel. Not through LVGL input: it handles one pointer, the panel needs
-// per-field multi-touch.
+// Touch: the GT911's fingers turned into presses of the fields (the page's 4 quadrants, the side
+// fields) and swipe gestures for the panel core, as on the RP2350 panel. Not through LVGL input: it
+// handles one pointer, the panel needs per-field multi-touch.
 #pragma once
 
 #include "driver/i2c_master.h"

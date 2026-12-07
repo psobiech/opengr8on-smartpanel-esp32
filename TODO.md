@@ -124,13 +124,20 @@ empty default screen (no UI yet), not a scan-out fault.
   restarted): LED_CMD (ShowOK / ShowError / SetLED*), PrintText, ClearScreen, Draw / DisplayContent,
   page changes, a changed label or icon; settings and the buzzer do not. Tests: `test_panel.c`.
 - [x] board check (2026-12-07): monostable green, wake on a CLU method.
+- [x] side column instead of page 4: buttons 13..16 always visible in 4 square side fields (120x120,
+  slots 4..7) in a column on the right, each with a top-right bracket, LED and press glow (its box cut
+  at the divider), the label under the bracket (centred, 2 lines, "..."); the page's quadrants, OLED,
+  page dots and status line in the 680x480 main area beside it.
+  Core: `PANEL_SLOTS` 8 (`PANEL_PAGE_SLOTS` + `PANEL_SIDE_SLOTS`), `PANEL_PAGES` 3 (SetPageNr 4
+  ignored, wrap 3 -> 1). Tests: `test_panel.c`, `test_ui_model.c`, `test_ui.c`, `test_touch.c`.
+- [ ] board check: side column layout, side field presses, labels fit.
 - [ ] icons: step 6 (done last).
 - [x] `CH422G` driver (`main/ch422g.c` over `i2c_master`, `test_ch422g.c`): backlight, LCD reset,
   touch reset, SD CS; at boot touch / LCD out of reset, backlight off, SD CS low; an I2C error is
   logged, the TFBUS module keeps running. Why not `esp_io_expander_ch422g`: two I2C writes do not
   need a dependency. Mode write (0x24 ← 0x01) before the levels (0x38): works on the board.
 - Screen, features as on the RP2350 panel, layout for 800×480:
-  - 4 button quadrants, each with bracket, label, LED (green / red / off, ShowOK / ShowError flash
+  - 4 button quadrants (in the square) and 4 side fields, each with bracket, label, LED (green / red / off, ShowOK / ShowError flash
     2 s, location LED in ButtonsLEDMode 1, green for a bistable ON), press glow,
   - 128×64 "OLED" from `panel_oled_pixel()` (3× scaled, dot-matrix look): PrintText,
     Draw / DisplayContent, ClearScreen, `! TIMEOUT !`, gesture text,

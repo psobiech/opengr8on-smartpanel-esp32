@@ -33,6 +33,7 @@ static void test_bus_robustness(void);
 static void test_unicast_frames(void);
 static void test_clu_restart(void);
 static void test_press_across_page_change(void);
+static void test_side_slots(void);
 static void test_negative_temperature(void);
 static void test_led_flash_during_flash(void);
 static void test_monostable_led(void);
@@ -446,8 +447,13 @@ int main(int argc, char **argv)
         check("SetNextPage -> page 2", panel->page == 2 && panel_slot_button(panel, 0) == 4);
         frame(panel, 0x12, 0x31, previous_page_command, sizeof previous_page_command);
         frame(panel, 0x12, 0x31, previous_page_command, sizeof previous_page_command);
-        check("SetPrevPage x2 -> wraps to page 4", panel->page == 4);
+        check("SetPrevPage x2 -> wraps to the last page, 3", panel->page == 3);
+        page_number_command[1] = 2;
         frame(panel, 0x12, 0x31, page_number_command, sizeof page_number_command);
+        page_number_command[1] = 4;
+        frame(panel, 0x12, 0x31, page_number_command, sizeof page_number_command);
+        check("SetPageNr 4 (the real panel's last page: its buttons are on the side slots) -> page kept",
+              panel->page == 2);
         page_number_command[1] = 3;
         frame(panel, 0x12, 0x31, page_number_command, sizeof page_number_command);
         check("SetPageNr 3 -> page 3", panel->page == 3 && panel_slot_button(panel, 0) == 8);
@@ -456,7 +462,7 @@ int main(int argc, char **argv)
         check("PageNr 0 (init pass 2) -> page kept", panel->page == 3);
         panel->page_control_mode = 0;
         frame(panel, 0x12, 0x31, next_page_command, sizeof next_page_command);
-        check("SetNextPage works in PageControlMode Command", panel->page == 4);
+        check("SetNextPage works in PageControlMode Command, wraps to page 1", panel->page == 1);
         panel->page_control_mode = 1;
         page_number_command[1] = 1;
         frame(panel, 0x12, 0x31, page_number_command, sizeof page_number_command);
@@ -596,6 +602,7 @@ int main(int argc, char **argv)
     test_unicast_frames();
     test_clu_restart();
     test_press_across_page_change();
+    test_side_slots();
     test_negative_temperature();
     test_led_flash_during_flash();
     test_monostable_led();
@@ -743,7 +750,7 @@ static void test_unicast_frames(void)
 
     panel_touch(panel, PANEL_SLOTS, true, now);
     panel_touch(panel, -1, true, now);
-    check("touch on a slot outside 0..3: ignored", panel->button_values == 0);
+    check("touch on a slot outside 0..7: ignored", panel->button_values == 0);
 
     tx_reset();
     frame(panel, 0x12, 0x07, NULL, 0);
@@ -803,6 +810,36 @@ static void test_press_across_page_change(void)
     poll(panel, 0x12);
     poll(panel, 0x12);
     check_tx("button 0 Value 1, then 0", "aa000e01000100000000000000000000a4 aa000e01000000000000000000000000a5 aa0001ab ");
+}
+
+// The side slots show the buttons after the pages' (12..15) on every page; the page slots change.
+static void test_side_slots(void)
+{
+    static panel_t side_panel = {.transmit = on_tx, .log = on_log};
+    panel_t *panel = &side_panel;
+    addressed_panel(panel);
+    bool same_on_every_page = true;
+    for (int page = 1; page <= PANEL_PAGES; page++) {
+        panel->page = (uint8_t)page;
+        for (int side_slot = 0; side_slot < PANEL_SIDE_SLOTS; side_slot++) {
+            same_on_every_page =
+                same_on_every_page && panel_slot_button(panel, PANEL_PAGE_SLOTS + side_slot) == 12 + side_slot;
+        }
+    }
+    check("side slots 4..7: buttons 12..15 on every page", same_on_every_page);
+    check("page slots: the last page ends with button 11", panel_slot_button(panel, PANEL_PAGE_SLOTS - 1) == 11);
+
+    panel->page = 1;
+    panel_touch(panel, 4, true, now);
+    panel_touch(panel, 4, false, now);
+    tx_reset();
+    poll(panel, 0x12);
+    poll(panel, 0x12);
+    poll(panel, 0x12);
+    check_tx("tap on side slot 4: button 12 Value 1, then 0",
+             "aa000e00100010000000000000000000a4 aa000e00100000000000000000000000b4 aa0001ab ");
+    panel->led[15] = LEDS_RED;
+    check("side slot 7 shows button 15's LED", panel_slot_led(panel, 7, now) == LEDS_RED);
 }
 
 // Temperature in 0.1 C, two's complement LE16.

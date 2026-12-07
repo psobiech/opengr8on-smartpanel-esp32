@@ -1,6 +1,7 @@
 // Host tests for the finger handling (main/touch.c, included) with the real panel core and a
 // scripted GT911 (main/gt911.c faked: its own test covers it): start-up (GT911 init, levels from
-// menuconfig, task on core 1) and its errors, quadrant fields and the swipe-only middle of the OLED,
+// menuconfig, task on core 1) and its errors, the main area's quadrant fields, the side fields and the
+// swipe-only middle of the OLED,
 // press after 80 ms or on a tap, release debounce, several fingers on one field, drags (no press, or
 // the press cancelled), swipes (gestures, page flip), stale reports, display activity, the touch
 // that wakes a blank display swallowed (not a dimmed one), the task loop.
@@ -125,14 +126,14 @@ static void test_start_errors(void)
 static void test_hold(void)
 {
     uint64_t activity_before = s_test_panel.display_activity_us;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     check("hold: not pressed at touch-down", !s_test_panel.slot_down[0]);
     check("hold: any finger restarts the display countdown", s_test_panel.display_activity_us > activity_before);
     s_now_us += 70 * MS;
-    fingers(1, 1, 110, 105); // within 24 px
+    fingers(1, 1, 210, 105); // within 24 px
     check("hold: not pressed before 80 ms", !s_test_panel.slot_down[0]);
     s_now_us += 10 * MS;
-    fingers(1, 1, 110, 105);
+    fingers(1, 1, 210, 105);
     check("hold: pressed after 80 ms", s_test_panel.slot_down[0] && button_toggled(0));
     s_now_us += 10 * MS;
     fingers(0);
@@ -145,13 +146,13 @@ static void test_hold(void)
     check("hold: released 40 ms after the lift", !s_test_panel.slot_down[0]);
     s_test_panel.button_values = 0;
     s_now_us += 10 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_now_us += 10 * MS;
     fingers(0);
     s_now_us += 20 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_now_us += 60 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     check("hold: a gap shorter than the debounce keeps the finger: pressed (as a tap), held, one press",
           s_test_panel.slot_down[0] && button_toggled(0));
     lift_all();
@@ -161,9 +162,9 @@ static void test_hold(void)
 static void test_tap(void)
 {
     s_test_panel.button_values = 0;
-    fingers(1, 2, 700, 100);
+    fingers(1, 2, 600, 100);
     s_now_us += 30 * MS;
-    fingers(1, 2, 700, 100);
+    fingers(1, 2, 600, 100);
     check("tap: nothing while the finger is on", !s_test_panel.slot_down[1] && !button_toggled(1));
     s_now_us += 10 * MS;
     fingers(0);
@@ -177,16 +178,18 @@ static void test_tap(void)
     lift_all();
 }
 
-// Quadrants, the outer half of the OLED included; the middle of the OLED swipes only; off-screen
-// points press nothing.
+// The main area's quadrants (x 0..679), the outer half of the OLED included; the middle of the
+// OLED swipes only; the side fields (x 680..799, 120x120 each, top to bottom); off-screen points
+// press nothing.
 static void test_fields(void)
 {
     static const struct {
         int x, y, field;
     } cases[] = {
-        {0, 0, 0},       {399, 239, -1},     {400, 0, 1},   {799, 479, 3},   {0, 479, 2},
-        {250, 240, 2},   {550, 200, 1},      {400, 240, -1}, {305, 193, -1}, {304, 240, 2},
-        {400, 192, 1},   {400, 288, 3},      {800, 100, -2}, {-1, 100, -2},
+        {0, 0, 0},       {339, 239, -1},   {340, 0, 1},     {679, 479, 3},   {0, 479, 2},
+        {180, 240, 2},   {600, 200, 1},    {340, 240, -1},  {245, 193, -1},  {244, 240, 2},
+        {340, 192, 1},   {340, 288, 3},    {680, 0, 4},     {799, 119, 4},   {680, 120, 5},
+        {740, 300, 6},   {799, 479, 7},    {800, 100, -2},  {-1, 100, -2},
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         char name[64];
@@ -195,12 +198,13 @@ static void test_fields(void)
     }
 
     s_test_panel.button_values = 0;
-    fingers(4, 1, 700, 100, 2, 100, 400, 3, 700, 400, 4, 400, 240);
+    fingers(5, 1, 600, 100, 2, 200, 400, 3, 600, 400, 4, 340, 240, 5, 740, 300);
     s_now_us += 80 * MS;
-    fingers(4, 1, 700, 100, 2, 100, 400, 3, 700, 400, 4, 400, 240);
-    check("fields: three fingers press three fields at once",
+    fingers(5, 1, 600, 100, 2, 200, 400, 3, 600, 400, 4, 340, 240, 5, 740, 300);
+    check("fields: four fingers press four fields at once",
           s_test_panel.slot_down[1] && s_test_panel.slot_down[2] && s_test_panel.slot_down[3] &&
-              !s_test_panel.slot_down[0]);
+              s_test_panel.slot_down[6] && !s_test_panel.slot_down[0]);
+    check("fields: a side field presses its button on any page (slot 6: button 14)", button_toggled(14));
     check("fields: the middle of the OLED presses nothing", !button_toggled(0));
     lift_all();
 }
@@ -209,15 +213,15 @@ static void test_fields(void)
 static void test_fingers_share_a_field(void)
 {
     s_test_panel.button_values = 0;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_now_us += 80 * MS;
-    fingers(2, 1, 100, 100, 2, 200, 150);
+    fingers(2, 1, 200, 100, 2, 100, 150);
     s_now_us += 80 * MS;
-    fingers(2, 1, 100, 100, 2, 200, 150);
+    fingers(2, 1, 200, 100, 2, 100, 150);
     check("share: two fingers, one press", s_test_panel.slot_down[0] && button_toggled(0));
-    fingers(1, 2, 200, 150);
+    fingers(1, 2, 100, 150);
     s_now_us += 40 * MS;
-    fingers(1, 2, 200, 150);
+    fingers(1, 2, 100, 150);
     check("share: one finger lifted, the field still held", s_test_panel.slot_down[0]);
     lift_all();
     check("share: released with the last finger", !s_test_panel.slot_down[0] && button_toggled(0));
@@ -226,21 +230,21 @@ static void test_fingers_share_a_field(void)
 static void test_drag(void)
 {
     s_test_panel.button_values = 0;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_now_us += 40 * MS;
-    fingers(1, 1, 120, 120); // 28 px
+    fingers(1, 1, 220, 120); // 28 px
     s_now_us += 60 * MS;
-    fingers(1, 1, 120, 120);
+    fingers(1, 1, 220, 120);
     check("drag: more than 24 px before 80 ms, never pressed", !s_test_panel.slot_down[0]);
     lift_all();
     check("drag: nothing on the lift either", !button_toggled(0));
 
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_now_us += 80 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     check("drag: pressed first", s_test_panel.slot_down[0]);
     s_now_us += 10 * MS;
-    fingers(1, 1, 100, 130);
+    fingers(1, 1, 200, 130);
     check("drag: then dragged, the press released", !s_test_panel.slot_down[0]);
     lift_all();
 }
@@ -250,26 +254,26 @@ static void test_swipe(void)
 {
     s_test_panel.pending_ext_flags = 0;
     s_test_panel.page = 1;
-    fingers(1, 1, 400, 240); // middle of the OLED: swipes only
+    fingers(1, 1, 340, 240); // middle of the OLED: swipes only
     s_now_us += 20 * MS;
-    fingers(1, 1, 340, 250);
+    fingers(1, 1, 280, 250);
     check("swipe: 60 px is no gesture", s_test_panel.pending_ext_flags == 0);
     s_now_us += 20 * MS;
-    fingers(1, 1, 310, 260);
+    fingers(1, 1, 250, 260);
     check("swipe: 90 px left, OnGestureLeft and the next page",
           s_test_panel.pending_ext_flags == 0x08 && s_test_panel.page == 2);
     s_now_us += 20 * MS;
-    fingers(1, 1, 200, 260);
+    fingers(1, 1, 140, 260);
     check("swipe: once per finger", s_test_panel.page == 2);
     lift_all();
 
     static const struct {
         int x, y;
         uint8_t flag;
-    } cases[] = {{500, 240, 0x10}, {400, 150, 0x02}, {400, 330, 0x04}, {490, 300, 0x10}};
+    } cases[] = {{440, 240, 0x10}, {340, 150, 0x02}, {340, 330, 0x04}, {430, 300, 0x10}};
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         s_test_panel.pending_ext_flags = 0;
-        fingers(1, 1, 400, 240);
+        fingers(1, 1, 340, 240);
         s_now_us += 20 * MS;
         fingers(1, 1, cases[i].x, cases[i].y);
         char name[64];
@@ -277,7 +281,7 @@ static void test_swipe(void)
         check(name, s_test_panel.pending_ext_flags == cases[i].flag);
         lift_all();
     }
-    check("swipe: right goes back a page (2 -> 1, then 1 -> 4)", s_test_panel.page == 4);
+    check("swipe: right goes back a page (2 -> 1, then 1 -> 3)", s_test_panel.page == 3);
     s_test_panel.page = 1;
 }
 
@@ -286,9 +290,9 @@ static void test_swipe(void)
 static void test_stale_and_errors(void)
 {
     s_test_panel.button_values = 0;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_now_us += 80 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_read_result = ESP_FAIL;
     s_next_report.point_count = 0;
     s_next_has_report = true;
@@ -311,31 +315,31 @@ static void test_waking_touch(void)
     s_test_panel.button_values = 0;
     s_test_panel.display_on = false;
     s_test_panel.display_off_us = s_now_us - UI_BLANK_AFTER_US;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     check("blank: the touch wakes the display", s_test_panel.display_on);
     s_now_us += 80 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_now_us += 10 * MS;
     fingers(0);
     check("blank: the waking touch presses nothing", !s_test_panel.slot_down[0] && !button_toggled(0));
     s_now_us += 30 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_now_us += 80 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     check("blank: a finger back within 40 ms is still swallowed", !s_test_panel.slot_down[0]);
     lift_all();
-    fingers(1, 2, 100, 100);
+    fingers(1, 2, 200, 100);
     s_now_us += 80 * MS;
-    fingers(1, 2, 100, 100);
+    fingers(1, 2, 200, 100);
     check("blank: the next touch presses", s_test_panel.slot_down[0] && button_toggled(0));
     lift_all();
 
     s_test_panel.button_values = 0;
     s_test_panel.display_on = false;
     s_test_panel.display_off_us = s_now_us - 1000 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     s_now_us += 80 * MS;
-    fingers(1, 1, 100, 100);
+    fingers(1, 1, 200, 100);
     check("dimmed: woken, and the touch presses", s_test_panel.display_on && s_test_panel.slot_down[0]);
     lift_all();
 }

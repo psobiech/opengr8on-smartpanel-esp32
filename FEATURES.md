@@ -8,8 +8,9 @@ wynikają ze sprzętu płytki i są opisane niżej. Plan i stan prac: [TODO.md](
 
 ## 1. Przyciski
 
-- **16 przycisków** (`PANEL_BUTTON` 1–16): 4 strony × 4 pola dotykowe (ćwiartki ekranu, łącznie
-  z obszarem OLED-a).
+- **16 przycisków** (`PANEL_BUTTON` 1–16): 3 strony × 4 pola dotykowe (ćwiartki głównego obszaru
+  680×480 po lewej, łącznie z obszarem OLED-a) i 4 kwadratowe pola boczne 120×120 w kolumnie po prawej (`PANEL_BUTTON` 13–16,
+  widoczne zawsze; zamiast czwartej strony prawdziwego panelu).
 - **Tryby przycisku** (`Mode`): monostabilny, bistabilny (przełącza `Value` przy każdym
   naciśnięciu), zablokowany (nic nie zgłasza). Wyjście z trybu bistabilnego zeruje stan.
 - **Zdarzenia w CLU**: `OnSwitchOn`, `OnSwitchOff`, `OnChange`, `OnClick`, `OnShortPress`,
@@ -25,8 +26,8 @@ wynikają ze sprzętu płytki i są opisane niżej. Plan i stan prac: [TODO.md](
 
 ## 2. Dotyk i gesty
 
-- **Multi-touch**: do 5 palców naraz, każda ćwiartka to osobny przycisk; palec zostaje przy
-  ćwiartce, w której zaczął.
+- **Multi-touch**: do 5 palców naraz, każda ćwiartka i każde pole boczne to osobny przycisk; palec
+  zostaje przy polu, w którym zaczął.
 - **Bez przypadkowych naciśnięć**: przeciągnięcie palca (> 24 px) nie jest naciśnięciem;
   naciśnięcie trafia do CLU po 80 ms bez ruchu albo przy puszczeniu (krótkie tapnięcie też
   przechodzi). Środek OLED-a reaguje tylko na gesty.
@@ -39,15 +40,16 @@ wynikają ze sprzętu płytki i są opisane niżej. Plan i stan prac: [TODO.md](
 
 ## 3. Strony
 
-- **4 strony** przycisków, wskaźnik strony (kropki) nad OLED-em.
-- **Przełączanie gestem** lewo / prawo (lewo = następna), z zawijaniem 4 → 1.
-- **Przełączanie z CLU**: `SetNextPage`, `SetPrevPage`, `SetPageNr`.
+- **3 strony** przycisków, wskaźnik strony (kropki) nad OLED-em; przyciski 13–16 (czwarta strona
+  prawdziwego panelu) są w polach bocznych, widocznych zawsze.
+- **Przełączanie gestem** lewo / prawo (lewo = następna), z zawijaniem 3 → 1.
+- **Przełączanie z CLU**: `SetNextPage`, `SetPrevPage`, `SetPageNr` (`SetPageNr(4)` jest pomijane).
 - **PageControlMode** Command (0): gest nie zmienia strony, działają tylko polecenia z CLU.
 
 ## 4. Ekran
 
 - **Wygląd panelu RP2350** rozłożony na 800×480: ciemne tło z gradientem, narożniki z diodą
-  i etykietą w każdym rogu ekranu, OLED w zaokrąglonej ramce; kolory RGB565 z ditheringiem 4×4
+  i etykietą w każdym rogu głównego obszaru i w każdym polu bocznym (etykieta pod narożnikiem), OLED w zaokrąglonej ramce; kolory RGB565 z ditheringiem 4×4
   (gradienty bez pasów).
 - **„OLED” 128×64** pośrodku, skalowany 3×, z wyglądem matrycy punktowej; CLU pisze na nim jak na
   prawdziwym panelu: `PrintText` (także `PrintFloat`), `Draw` / `DisplayContent`, `ClearScreen`.

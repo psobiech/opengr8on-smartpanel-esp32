@@ -1,5 +1,5 @@
-// Ported from the RP2350 panel's src/ui.c (same colours, shapes and dithering); the screen is
-// wider here, so the corner bands are 400 px wide and the OLED sits further in.
+// Ported from the RP2350 panel's src/ui.c (same colours, shapes and dithering); its quadrants take
+// the main area here, the side fields are drawn as its top-right corner.
 #include "ui_draw.h"
 
 #include <math.h>
@@ -20,11 +20,14 @@
 #define PAGE_DOT_GAP     10
 #define LINK_DOT_RADIUS  4.0f
 #define LINK_GLOW_RADIUS 10.0f
-#define LINK_DOT_LEFT    10 // the drawn area: the dot and its glow
+#define LINK_DOT_HALF_BOX 12 // the drawn area: the dot and its glow
 // What a corner's state changes (glow, bracket, LED) lies in this box at the screen corner; the rest
 // of the band is background and divider (ui_draw_background)
 #define CORNER_BOX_WIDTH  ((int)GLOW_RADIUS)
 #define CORNER_BOX_HEIGHT UI_CORNER_HEIGHT
+// A side field's box: up to its divider
+#define SIDE_BOX_WIDTH (UI_SIDE_WIDTH - UI_SIDE_DIVIDER_WIDTH)
+_Static_assert(SIDE_BOX_WIDTH <= CORNER_BOX_WIDTH && CORNER_BOX_HEIGHT < UI_SIDE_FIELD_SIZE, "a side field's box");
 
 // 8 bits a channel, mixed before the dithered RGB565 packing
 typedef struct {
@@ -68,6 +71,9 @@ typedef struct {
 static EXT_RAM_BSS_ATTR corner_weights_t s_corner_weights[CORNER_BOX_HEIGHT][CORNER_BOX_WIDTH];
 
 static void draw_corner_divider(uint16_t *screen, int band_top, bool bottom);
+static ui_rect_t draw_corner_box(uint16_t *screen, int corner_x, int corner_y, bool right, bool bottom, int box_width,
+                                 const ui_slot_model_t *slot_model);
+static void draw_side_dividers(uint16_t *screen);
 static void draw_bezel(uint16_t *screen);
 static void compute_corner_weights(void);
 static float segment_distance(float point_x, float point_y, float start_x, float start_y, float end_x, float end_y);
@@ -91,9 +97,9 @@ void ui_draw_background(uint16_t *screen)
     }
     // faint divider between the top and bottom quadrants, beside the bezel, fading toward it
     const int divider_y = UI_SCREEN_HEIGHT / 2;
-    const int divider_length = UI_BEZEL_X - DIVIDER_GAP;
-    for (int x = 0; x < UI_SCREEN_WIDTH; x++) {
-        int edge_distance = x < UI_SCREEN_WIDTH / 2 ? x : UI_SCREEN_WIDTH - 1 - x;
+    const int divider_length = UI_BEZEL_X - UI_MAIN_X - DIVIDER_GAP;
+    for (int x = UI_MAIN_X; x < UI_MAIN_END; x++) {
+        int edge_distance = x < UI_MAIN_CENTRE_X ? x - UI_MAIN_X : UI_MAIN_END - 1 - x;
         if (edge_distance < divider_length) {
             int amount = 40 - 32 * edge_distance / divider_length;
             screen[divider_y * UI_SCREEN_WIDTH + x] =
@@ -102,58 +108,28 @@ void ui_draw_background(uint16_t *screen)
     }
     draw_corner_divider(screen, 0, false);
     draw_corner_divider(screen, CORNER_BOTTOM_Y, true);
+    draw_side_dividers(screen);
     draw_bezel(screen);
     compute_corner_weights();
 }
 
-// Low opacity at rest; the bracket and a soft glow from the corner light up while held. Only the
-// corner box: the rest of the band does not change.
+// A page slot's corner of the main area; a side field's top-right corner.
 ui_rect_t ui_draw_corner(uint16_t *screen, int slot, const ui_slot_model_t *slot_model)
 {
+    if (slot >= PANEL_PAGE_SLOTS) {
+        return draw_corner_box(screen, UI_SCREEN_WIDTH - 1, (slot - PANEL_PAGE_SLOTS) * UI_SIDE_FIELD_SIZE, true, false,
+                               SIDE_BOX_WIDTH, slot_model);
+    }
     const bool right = slot & 1;
     const bool bottom = slot & 2;
-    const bool led_on = slot_model->led == LEDS_GREEN || slot_model->led == LEDS_RED;
-    const rgb_t led_color = slot_model->led == LEDS_GREEN ? COLOR_LED_GREEN
-                            : slot_model->led == LEDS_RED ? COLOR_LED_RED
-                                                          : COLOR_LED_LOCATE;
-    const rgb_t led_core_color = led_on ? mix(led_color, COLOR_WHITE, 70) : led_color;
-    const int glow = slot_model->glow;
-    const int bracket_opacity = BRACKET_REST_OPACITY + ((255 - BRACKET_REST_OPACITY) * glow >> 8);
-    const rgb_t bracket_color = mix(COLOR_TEXT_DIM, COLOR_ACCENT, glow);
-
-    for (int from_edge_y = 0; from_edge_y < CORNER_BOX_HEIGHT; from_edge_y++) {
-        const int screen_y = bottom ? UI_SCREEN_HEIGHT - 1 - from_edge_y : from_edge_y;
-        const rgb_t background = s_background[screen_y];
-        uint16_t *row = screen + screen_y * UI_SCREEN_WIDTH;
-        for (int from_edge_x = 0; from_edge_x < CORNER_BOX_WIDTH; from_edge_x++) {
-            const corner_weights_t *weights = &s_corner_weights[from_edge_y][from_edge_x];
-            const int screen_x = right ? UI_SCREEN_WIDTH - 1 - from_edge_x : from_edge_x;
-            rgb_t color = background;
-            if (glow && weights->glow) {
-                color = mix(color, COLOR_ACCENT, weights->glow * glow >> 8);
-            }
-            if (weights->bracket) {
-                color = mix(color, bracket_color, weights->bracket * bracket_opacity >> 8);
-            }
-            if (led_on && weights->led_halo) {
-                color = mix(color, led_color, weights->led_halo);
-            }
-            int led_core = led_on ? weights->led_on : slot_model->locate ? weights->led_locate : 0;
-            if (led_core) {
-                color = mix(color, led_core_color, led_core);
-            }
-            row[screen_x] = pack_dithered(color, screen_x, screen_y);
-        }
-    }
-    const int left = right ? UI_SCREEN_WIDTH - CORNER_BOX_WIDTH : 0;
-    const int top = bottom ? UI_SCREEN_HEIGHT - CORNER_BOX_HEIGHT : 0;
-    return (ui_rect_t){left, top, CORNER_BOX_WIDTH, CORNER_BOX_HEIGHT};
+    return draw_corner_box(screen, right ? UI_MAIN_END - 1 : UI_MAIN_X, bottom ? UI_SCREEN_HEIGHT - 1 : 0, right,
+                           bottom, CORNER_BOX_WIDTH, slot_model);
 }
 
 ui_rect_t ui_draw_page_dots(uint16_t *screen, int page, int pages)
 {
     const int total_width = (pages - 1) * (PAGE_DOT_SIZE + PAGE_DOT_GAP) + PILL_WIDTH;
-    const int start_x = (UI_SCREEN_WIDTH - total_width) / 2;
+    const int start_x = UI_MAIN_CENTRE_X - total_width / 2;
     const int dot_top = UI_DOTS_Y + UI_DOTS_HEIGHT / 2 - PAGE_DOT_SIZE / 2;
     const int left = start_x - 4;
     const int right = start_x + total_width + 4;
@@ -183,11 +159,12 @@ ui_rect_t ui_draw_link_dot(uint16_t *screen, ui_link_t link)
                                                         : COLOR_OFF;
     const bool dot_glows = link == UI_LINK_ONLINE;
     const float centre_y = UI_STATUS_HEIGHT / 2.0f + 0.5f;
-    const int width = 2 * (UI_LINK_DOT_X - LINK_DOT_LEFT);
+    const int left = UI_LINK_DOT_X - LINK_DOT_HALF_BOX;
+    const int width = 2 * LINK_DOT_HALF_BOX;
     for (int y = 0; y < UI_STATUS_HEIGHT; y++) {
         const int screen_y = UI_STATUS_Y + y;
         for (int x = 0; x < width; x++) {
-            const int screen_x = LINK_DOT_LEFT + x;
+            const int screen_x = left + x;
             rgb_t color = s_background[screen_y];
             float offset_x = screen_x + 0.5f - UI_LINK_DOT_X;
             float offset_y = y + 0.5f - centre_y;
@@ -203,7 +180,7 @@ ui_rect_t ui_draw_link_dot(uint16_t *screen, ui_link_t link)
             screen[screen_y * UI_SCREEN_WIDTH + screen_x] = pack_dithered(color, screen_x, screen_y);
         }
     }
-    return (ui_rect_t){LINK_DOT_LEFT, UI_STATUS_Y, width, UI_STATUS_HEIGHT};
+    return (ui_rect_t){left, UI_STATUS_Y, width, UI_STATUS_HEIGHT};
 }
 
 // Each panel pixel a 3x3 cell: a 2x2 core and the gap; lit, a bright core with a halo in the gap,
@@ -234,8 +211,74 @@ static void draw_corner_divider(uint16_t *screen, int band_top, bool bottom)
         const int from_edge_y = bottom ? UI_CORNER_HEIGHT - 1 - y : y;
         const rgb_t color = mix(s_background[screen_y], COLOR_TEXT_DIM,
                                 10 + 30 * (UI_CORNER_HEIGHT - from_edge_y) / UI_CORNER_HEIGHT);
-        for (int x = UI_CORNER_WIDTH - 1; x <= UI_CORNER_WIDTH; x++) { // the last column of each side
+        for (int x = UI_MAIN_CENTRE_X - 1; x <= UI_MAIN_CENTRE_X; x++) { // the last column of each side
             screen[screen_y * UI_SCREEN_WIDTH + x] = pack_dithered(color, x, screen_y);
+        }
+    }
+}
+
+// Low opacity at rest; the bracket and a soft glow from the corner light up while held. Only the
+// corner box: the rest of the field does not change. corner_x, corner_y: the corner pixel; right /
+// bottom: the box extends left / up from it (mirrored); box_width: up to CORNER_BOX_WIDTH.
+static ui_rect_t draw_corner_box(uint16_t *screen, int corner_x, int corner_y, bool right, bool bottom, int box_width,
+                                 const ui_slot_model_t *slot_model)
+{
+    const bool led_on = slot_model->led == LEDS_GREEN || slot_model->led == LEDS_RED;
+    const rgb_t led_color = slot_model->led == LEDS_GREEN ? COLOR_LED_GREEN
+                            : slot_model->led == LEDS_RED ? COLOR_LED_RED
+                                                          : COLOR_LED_LOCATE;
+    const rgb_t led_core_color = led_on ? mix(led_color, COLOR_WHITE, 70) : led_color;
+    const int glow = slot_model->glow;
+    const int bracket_opacity = BRACKET_REST_OPACITY + ((255 - BRACKET_REST_OPACITY) * glow >> 8);
+    const rgb_t bracket_color = mix(COLOR_TEXT_DIM, COLOR_ACCENT, glow);
+
+    for (int from_edge_y = 0; from_edge_y < CORNER_BOX_HEIGHT; from_edge_y++) {
+        const int screen_y = bottom ? corner_y - from_edge_y : corner_y + from_edge_y;
+        const rgb_t background = s_background[screen_y];
+        uint16_t *row = screen + screen_y * UI_SCREEN_WIDTH;
+        for (int from_edge_x = 0; from_edge_x < box_width; from_edge_x++) {
+            const corner_weights_t *weights = &s_corner_weights[from_edge_y][from_edge_x];
+            const int screen_x = right ? corner_x - from_edge_x : corner_x + from_edge_x;
+            rgb_t color = background;
+            if (glow && weights->glow) {
+                color = mix(color, COLOR_ACCENT, weights->glow * glow >> 8);
+            }
+            if (weights->bracket) {
+                color = mix(color, bracket_color, weights->bracket * bracket_opacity >> 8);
+            }
+            if (led_on && weights->led_halo) {
+                color = mix(color, led_color, weights->led_halo);
+            }
+            int led_core = led_on ? weights->led_on : slot_model->locate ? weights->led_locate : 0;
+            if (led_core) {
+                color = mix(color, led_core_color, led_core);
+            }
+            row[screen_x] = pack_dithered(color, screen_x, screen_y);
+        }
+    }
+    const int left = right ? corner_x + 1 - box_width : corner_x;
+    const int top = bottom ? corner_y + 1 - CORNER_BOX_HEIGHT : corner_y;
+    return (ui_rect_t){left, top, box_width, CORNER_BOX_HEIGHT};
+}
+
+// Between the side fields (each one's last row: its corner box ends above it), fading toward the
+// main area; between the main area and the side column (the column's first columns: the right
+// quadrants' corner boxes end right before it, the side fields' boxes start after it).
+static void draw_side_dividers(uint16_t *screen)
+{
+    const int side_box_x = UI_SCREEN_WIDTH - SIDE_BOX_WIDTH;
+    for (int field = 1; field < PANEL_SIDE_SLOTS; field++) {
+        const int divider_y = field * UI_SIDE_FIELD_SIZE - 1;
+        for (int x = side_box_x; x < UI_SCREEN_WIDTH; x++) {
+            int amount = 40 - 32 * (UI_SCREEN_WIDTH - 1 - x) / UI_SIDE_WIDTH;
+            screen[divider_y * UI_SCREEN_WIDTH + x] =
+                pack_dithered(mix(s_background[divider_y], COLOR_TEXT_DIM, amount), x, divider_y);
+        }
+    }
+    for (int y = 0; y < UI_SCREEN_HEIGHT; y++) {
+        const rgb_t color = mix(s_background[y], COLOR_TEXT_DIM, 30);
+        for (int x = UI_SIDE_X; x < side_box_x; x++) {
+            screen[y * UI_SCREEN_WIDTH + x] = pack_dithered(color, x, y);
         }
     }
 }

@@ -545,7 +545,8 @@ static void tfbus_cmd(panel_t *panel, const uint8_t *data, uint64_t now_us)
     case 0x15: panel->page_control_mode = args[0]; break;                              // PageControlMode
     case 0x16: panel->gesture_display_mode = args[0]; break;                           // GestureDisplayMode
     // Page commands (capture 2026-11-26, real CLU): SetPageNr(n) -> 0x10 [n], SetNextPage -> 0x17,
-    // SetPrevPage -> 0x18. They work in any PageControlMode. Init pass 2 sends PageNr 0: ignored.
+    // SetPrevPage -> 0x18. They work in any PageControlMode. Init pass 2 sends PageNr 0: ignored, as a
+    // page past PANEL_PAGES (the real panel's page 4: its buttons are on the side slots).
     case 0x10:
         if (args[0] >= 1 && args[0] <= PANEL_PAGES) {
             display_wake(panel, now_us);
@@ -763,9 +764,14 @@ void panel_set_temp(panel_t *panel, float celsius)
 
 int panel_slot_button(const panel_t *panel, int slot)
 {
-    // Default page layout (page p, slot s -> button (p-1)*4 + s). Pages can assign other buttons
-    // (PANEL_PAGE Object_N_Id); that config upload (TFBUS_CMD 0x12) is not decoded yet.
-    return (panel->page - 1) * PANEL_SLOTS + slot;
+    // Default page layout (page p, slot s -> button (p-1)*4 + s), the side slots the buttons after the
+    // last page's. Pages can assign other buttons (PANEL_PAGE Object_N_Id); that config upload
+    // (TFBUS_CMD 0x12) is not decoded yet.
+    _Static_assert(PANEL_PAGES * PANEL_PAGE_SLOTS + PANEL_SIDE_SLOTS == PANEL_BUTTONS, "every button on a slot");
+    if (slot >= PANEL_PAGE_SLOTS) {
+        return PANEL_PAGES * PANEL_PAGE_SLOTS + slot - PANEL_PAGE_SLOTS;
+    }
+    return (panel->page - 1) * PANEL_PAGE_SLOTS + slot;
 }
 
 const char *panel_slot_icon(const panel_t *panel, int slot)

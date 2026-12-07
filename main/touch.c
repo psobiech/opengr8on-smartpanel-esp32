@@ -1,6 +1,7 @@
-// Fingers (up to GT911_MAX_POINTS), tracked by the GT911's track id. The screen is four quadrants
-// (slot 0..3, the outer half of the OLED included; a finger starting in the middle of the OLED
-// presses nothing, it can only swipe); each finger keeps the quadrant it started on, which is pressed
+// Fingers (up to GT911_MAX_POINTS), tracked by the GT911's track id. The fields (ui.h): the main
+// area's four quadrants (slot 0..3, the outer half of the OLED included; a finger starting in the middle of
+// the OLED presses nothing, it can only swipe) and the side column's fields (slot 4..7, top to
+// bottom); each finger keeps the field it started on, which is pressed
 // while at least one finger holds it. A press is committed only once the finger has stayed within
 // DRAG_PX of its start for PRESS_DELAY_US (or lifted earlier: a tap, pressed as soon as the finger is
 // gone), so a drag never reaches the CLU. A finger moving DRAG_PX is a drag and counts no more; if it was already pressed, the press is
@@ -227,10 +228,13 @@ static int field_at(int x, int y)
     if (x < 0 || y < 0 || x >= DISPLAY_H_RES || y >= DISPLAY_V_RES) {
         return FIELD_NONE;
     }
-    if (abs(x - DISPLAY_H_RES / 2) < SWIPE_ONLY_WIDTH / 2 && abs(y - DISPLAY_V_RES / 2) < SWIPE_ONLY_HEIGHT / 2) {
+    if (x >= UI_SIDE_X) {
+        return PANEL_PAGE_SLOTS + y / UI_SIDE_FIELD_SIZE;
+    }
+    if (abs(x - UI_MAIN_CENTRE_X) < SWIPE_ONLY_WIDTH / 2 && abs(y - DISPLAY_V_RES / 2) < SWIPE_ONLY_HEIGHT / 2) {
         return FIELD_SWIPE_ONLY;
     }
-    return (x >= DISPLAY_H_RES / 2) | (y >= DISPLAY_V_RES / 2) << 1;
+    return (x >= UI_MAIN_CENTRE_X) | (y >= DISPLAY_V_RES / 2) << 1;
 }
 
 // The field is pressed (from the finger's touch-down time) by its first finger.

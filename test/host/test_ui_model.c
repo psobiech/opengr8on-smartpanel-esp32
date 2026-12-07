@@ -1,5 +1,5 @@
 // Host tests for the UI model (main/ui_model.c, included) with the real panel core: what each
-// field shows on the current page, the press glow and its fade, LED flash phases, the CLU link state, temperature, OLED copy,
+// field shows on the current page (the side fields on every page), the press glow and its fade, LED flash phases, the CLU link state, temperature, OLED copy,
 // and labels turned into UTF-8 for the UI font, display sleep phases (blanking on / off, menuconfig
 // bound to a variable here), the pixel shift.
 #include <stdio.h>
@@ -55,6 +55,9 @@ static void test_slots(panel_t *panel)
     strcpy(panel->label[7], "Kuchnia");
     strcpy(panel->icon_a[5], "bulb_off");
     strcpy(panel->icon_b[5], "bulb_on");
+    strcpy(panel->label[12], "Brama");
+    strcpy(panel->label[15], "Gara\xc5\xbc");
+    panel->led[13] = LEDS_RED;
     panel->button_mode[5] = BUTTON_MODE_BISTABLE;
     panel->button_values = 1u << 5;
     panel->slot_down[3] = true;
@@ -68,6 +71,14 @@ static void test_slots(panel_t *panel)
           strcmp(model.slot[1].icon, "bulb_on") == 0 && model.slot[1].led == LEDS_GREEN && model.slot[0].led == LEDS_OFF);
     check("slots: pressed field, location LEDs", model.slot[3].glow == UI_GLOW_FULL && model.slot[0].glow == 0 &&
                                                      model.slot[0].locate && model.slot[3].locate);
+    check("slots: the side fields show buttons 12..15", strcmp(model.slot[4].label, "Brama") == 0 &&
+                                                            strcmp(model.slot[7].label, "Gara\xc5\xbc") == 0 &&
+                                                            model.slot[5].led == LEDS_RED && model.slot[6].locate);
+    panel->page = 3;
+    ui_model_take(&model, panel, NOW_US);
+    check("slots: the side fields the same on another page",
+          strcmp(model.slot[4].label, "Brama") == 0 && model.slot[0].label[0] == '\0');
+    panel->page = 2;
 
     panel->button_values = 0;
     panel->slot_down[3] = false;
@@ -76,6 +87,8 @@ static void test_slots(panel_t *panel)
     check("slots: OFF shows IconA, no location LEDs",
           strcmp(model.slot[1].icon, "bulb_off") == 0 && model.slot[1].led == LEDS_OFF && !model.slot[0].locate);
     panel->page = 1;
+    panel->label[12][0] = panel->label[15][0] = '\0';
+    panel->led[13] = LEDS_OFF;
 }
 
 // Full while held; after the release down in UI_GLOW_STEP steps to 0 at UI_GLOW_FADE_US. A tap that
