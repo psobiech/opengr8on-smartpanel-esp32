@@ -88,6 +88,7 @@ typedef struct {
     // buttons
     bool slot_down[PANEL_SLOTS];
     uint8_t slot_button[PANEL_SLOTS]; // button index held by each pressed slot
+    uint64_t slot_release_us[PANEL_SLOTS]; // when each slot was last released (the board fades its press highlight)
     uint8_t button_mode[PANEL_BUTTONS]; // BUTTON_MODE_*
     uint16_t button_values;       // PANEL_BUTTON Value, bit per button
     char label[PANEL_BUTTONS][17];

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+static uint8_t press_glow(const panel_t *panel, int slot, uint64_t now_us);
 static uint32_t next_code_point(const unsigned char **input);
 static bool font_has(uint32_t code_point);
 static size_t put_utf8(char *destination, uint32_t code_point);
@@ -17,7 +18,7 @@ void ui_model_take(ui_model_t *model, const panel_t *panel, uint64_t now_us)
         snprintf(slot_model->icon, sizeof slot_model->icon, "%s", panel_slot_icon(panel, slot));
         slot_model->led = panel_slot_led(panel, slot, now_us);
         slot_model->locate = panel->buttons_led_mode == 1;
-        slot_model->pressed = panel->slot_down[slot];
+        slot_model->glow = press_glow(panel, slot, now_us);
     }
     model->page = panel->page;
     model->address = panel->address;
@@ -33,6 +34,20 @@ void ui_model_take(ui_model_t *model, const panel_t *panel, uint64_t now_us)
     model->temperature_deci = (int16_t)(panel->temperature_centi / 10);
     memcpy(model->oled, panel->oled_shown, sizeof model->oled);
     model->sleep = ui_model_sleep(panel, now_us);
+}
+
+// A tap shorter than a refresh is still seen: the fade starts at the release time.
+static uint8_t press_glow(const panel_t *panel, int slot, uint64_t now_us)
+{
+    if (panel->slot_down[slot]) {
+        return UI_GLOW_FULL;
+    }
+    uint64_t released_us = panel->slot_release_us[slot];
+    if (!released_us || now_us - released_us >= UI_GLOW_FADE_US) {
+        return 0;
+    }
+    int glow = UI_GLOW_FULL - (int)((now_us - released_us) * UI_GLOW_FULL / UI_GLOW_FADE_US);
+    return (uint8_t)(glow / UI_GLOW_STEP * UI_GLOW_STEP);
 }
 
 ui_sleep_t ui_model_sleep(const panel_t *panel, uint64_t now_us)

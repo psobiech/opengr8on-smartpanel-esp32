@@ -22,10 +22,10 @@ menu "Display sleep"
 
     config PANEL_DISPLAY_BLANK
         bool "Blank the display (backlight off) after dimming"
-        default y
+        default n
         help
             Turn the backlight off a while after dimming; a touch wakes it (that touch presses
-            nothing). Off: the display stays dimmed until a touch.
+            nothing). Off (the default): the display stays dimmed until a touch.
 
     config PANEL_DISPLAY_BLANK_AFTER_S
         int "Blank after (s, from the start of dimming)"
@@ -60,11 +60,11 @@ menu "Temperature"
     config PANEL_TEMPERATURE_OFFSET_DECI
         int "Offset added to the reading (0.1 C)"
         range -500 500
-        default -129
+        default -148
         help
             The ESP32-S3's internal sensor does not read the room: compare with a thermometer next to
             the panel after ~30 min and enter the difference (e.g. -85 for a reading 8.5 C too high).
-            The default, -12.9 C, was measured on the first board (2026-12-07). The panel never
+            The default, -14.8 C, was measured on the first board (2026-12-07). The panel never
             reports below 0 C.
 
 endmenu

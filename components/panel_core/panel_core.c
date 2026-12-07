@@ -621,7 +621,6 @@ static uint8_t xor8(const uint8_t *bytes, size_t count)
 // ---------------------------------------------------------------------------------------------
 void panel_touch(panel_t *panel, int slot, bool down, uint64_t now_us)
 {
-    (void)now_us;
     if (slot < 0 || slot >= PANEL_SLOTS || panel->slot_down[slot] == down) {
         return;
     }
@@ -636,6 +635,7 @@ void panel_touch(panel_t *panel, int slot, bool down, uint64_t now_us)
             set_button_value(panel, button, true);
         }
     } else {
+        panel->slot_release_us[slot] = now_us;
         int button = panel->slot_button[slot];
         if (panel->button_mode[button] == BUTTON_MODE_MONOSTABLE && !button_held(panel, button)) {
             set_button_value(panel, button, false);

@@ -12,7 +12,7 @@ ASCII=0x20-0x7E
 LATIN1=0xA0-0xFF
 POLISH=0x104-0x107,0x118-0x119,0x141-0x144,0x15A-0x15B,0x179-0x17C # Ą ą Ć ć Ę ę Ł ł Ń ń Ś ś Ź ź Ż ż
 
-for size in 20 28; do # status bar, button labels (main/ui.c)
+for size in 20; do # button labels, status line (main/ui.c)
     npx --yes lv_font_conv@1.5.2 --no-compress --no-prefilter --bpp 4 --size "$size" \
         --font fonts/Montserrat-Medium.ttf -r "$ASCII,$LATIN1,$POLISH" \
         --format lvgl --lv-include lvgl.h --force-fast-kern-format \

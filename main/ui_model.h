@@ -26,6 +26,11 @@
 #endif
 // Pixel shift while dimmed / blank: one 1-pixel step around a +-2 pixel square, at most every period
 #define UI_PIXEL_SHIFT_PERIOD_US 120000000ull
+// Press highlight: full while the field is held, fading out this long after the release (as the RP2350
+// panel), in UI_GLOW_STEP steps: a redraw per step, not per refresh
+#define UI_GLOW_FADE_US 260000
+#define UI_GLOW_FULL    255
+#define UI_GLOW_STEP    32
 
 typedef enum {
     UI_AWAKE = 0,
@@ -44,7 +49,7 @@ typedef struct {
     char icon[17];              // IconA / IconB file name for the button state, "" = none
     led_state_t led;            // flash phase resolved: LEDS_OFF, LEDS_GREEN or LEDS_RED
     bool locate;                // ButtonsLEDMode 1: dim location LED while the LED is off
-    bool pressed;
+    uint8_t glow;               // press highlight: UI_GLOW_FULL while held, then a multiple of UI_GLOW_STEP down to 0
 } ui_slot_model_t;
 
 typedef struct {

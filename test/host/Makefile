@@ -60,9 +60,9 @@ $(OUT)/test_temperature: test_temperature.c $(MAIN)/temperature.c $(CORE)/panel_
 	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_temperature.c $(CORE)/panel_core.c -lm
 
 # The screen rendered by the real LVGL, from the real UI model and panel core.
-$(OUT)/test_ui: test_ui.c $(MAIN)/ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS) $(UI_FONT_OBJS) \
+$(OUT)/test_ui: test_ui.c $(MAIN)/ui.c $(MAIN)/ui_draw.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS) $(UI_FONT_OBJS) \
 		$(OUT)/liblvgl.a
-	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(UI_FONT_OBJS) $(OUT)/liblvgl.a
+	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_ui.c $(MAIN)/ui_draw.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(UI_FONT_OBJS) $(OUT)/liblvgl.a -lm
 
 # The generated UI fonts (tools/gen_fonts.sh): data, built like LVGL.
 $(OUT)/fonts/%.o: $(MAIN)/%.c lv_conf.h | $(LVGL)/lvgl.h

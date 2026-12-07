@@ -5,7 +5,7 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
 
 - `main/` - firmware entry point (`main.c`: serial number, panel init) and board glue
   (`panel_bus.c`: RS485 / TFBUS link, `ch422g.c`: IO expander on the board I2C bus, `display.c`:
-  RGB LCD + LVGL, `ui_model.c`: what the screen shows, `ui.c`: the screen on LVGL, `gt911.c`: touch
+  RGB LCD + LVGL, `ui_model.c`: what the screen shows, `ui.c`: the screen on LVGL, `ui_draw.c`: its pixels (the RP2350 panel's look), `gt911.c`: touch
   controller, `touch.c`: fingers → field presses and gestures, `temperature.c`: internal sensor),
   `Kconfig.panel` (our menuconfig options, at the root; ESP-IDF's under "Advanced (ESP-IDF)", wired
   in the root `CMakeLists.txt`, as in the CLU), `idf_component.yml` (managed components: LVGL,
@@ -21,7 +21,8 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
   `main/ui_font_montserrat_*.c` from it (committed; generated data, not in the coverage)
 - `external/clu-esp32` - git submodule (opengr8on-clu-esp32); host tests use its `clu_proto` as the
   CLU-side TFBUS parser
-- Goal: feature parity with smartpanel-rp2350 (its `FEATURES.md`), not a replica of its code or look
+- Goal: feature parity with smartpanel-rp2350 (its `FEATURES.md`) and the same look (`main/ui_draw.c` ports
+  its drawing); not a replica of its code otherwise
 - Root config: `CMakeLists.txt`, `sdkconfig.defaults`, `partitions.csv`
 
 # Related projects and locations

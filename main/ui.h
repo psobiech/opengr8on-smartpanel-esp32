@@ -1,6 +1,7 @@
-// The screen on LVGL: the 4 button fields (label, LED, press highlight) as the screen's quadrants,
-// the 128x64 OLED in the middle, page dots above it, a status bar (CLU link, address or SN,
-// temperature) below it; drawn from the panel state (ui_model.c) whenever it changes.
+// The screen on LVGL, the RP2350 panel's look (ui_draw.h): the 4 button quadrants marked by a corner
+// bracket with LED and label (press glow while held), the 128x64 OLED in the middle, page dots above
+// it, the status line (CLU link, address or SN, temperature) below it; drawn from the panel state
+// (ui_model.c) whenever it changes.
 #pragma once
 
 #include "freertos/FreeRTOS.h"

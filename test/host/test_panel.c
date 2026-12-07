@@ -306,6 +306,7 @@ int main(int argc, char **argv)
     poll(panel, 0x12);
     check_tx("tap on button 2: Value 1, Value 0, then bare ACK",
              "aa000e04000400e900000000000000004d aa000e04000000e9000000000000000049 aa0001ab ");
+    check("tap: release time kept for the board's press highlight", panel->slot_release_us[2] == now - 3 * 1000); // 3 polls since
     {
         const uint8_t *payload;
         size_t payload_length;
@@ -332,7 +333,8 @@ int main(int argc, char **argv)
     poll(panel, 0x12);
     poll(panel, 0x12);
     check_tx("cancel: Value 1 then 0", "aa000e02000200e900000000000000004d aa000e02000000e900000000000000004f ");
-    check("cancel releases the field", !panel->slot_down[1]);
+    check("cancel releases the field, release time kept",
+          !panel->slot_down[1] && panel->slot_release_us[1] == now - 2 * 1000); // 2 polls since
 
     // ---- button Mode (class 0x17 [mask16, mode]): bistable toggles on press, locked is silent ----
     tx_reset();

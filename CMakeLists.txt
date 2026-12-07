@@ -20,3 +20,10 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_
 idf_build_set_property(__ROOT_KCONFIG "${PANEL_ROOT_KCONFIG}")
 
 project(opengr8on_smartpanel_esp32)
+
+# CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM: LVGL 9 puts IRAM_ATTR on both the declaration and the
+# definition of its hot render functions, each gets its own .iram1.<counter> section and GCC
+# rejects the second one (-Werror=attributes). The first one stays, so the function still lands
+# in IRAM: silence the warning for LVGL only.
+idf_component_get_property(lvgl_library lvgl__lvgl COMPONENT_LIB)
+target_compile_options(${lvgl_library} PRIVATE -Wno-attributes)

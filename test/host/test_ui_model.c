@@ -1,5 +1,5 @@
 // Host tests for the UI model (main/ui_model.c, included) with the real panel core: what each
-// field shows on the current page, LED flash phases, the CLU link state, temperature, OLED copy,
+// field shows on the current page, the press glow and its fade, LED flash phases, the CLU link state, temperature, OLED copy,
 // and labels turned into UTF-8 for the UI font, display sleep phases (blanking on / off, menuconfig
 // bound to a variable here), the pixel shift.
 #include <stdio.h>
@@ -18,6 +18,7 @@ static int s_blank_enabled = 1; // CONFIG_PANEL_DISPLAY_BLANK
 static int failures;
 
 static void test_slots(panel_t *panel);
+static void test_press_glow(panel_t *panel);
 static void test_led_phases(panel_t *panel);
 static void test_link(panel_t *panel);
 static void test_status_and_oled(panel_t *panel);
@@ -34,6 +35,7 @@ int main(void)
     panel_init(&test_panel, TEST_SERIAL);
 
     test_slots(&test_panel);
+    test_press_glow(&test_panel);
     test_led_phases(&test_panel);
     test_link(&test_panel);
     test_status_and_oled(&test_panel);
@@ -64,7 +66,7 @@ static void test_slots(panel_t *panel)
                                                    model.slot[1].label[0] == '\0');
     check("slots: a bistable ON button shows IconB and a green LED",
           strcmp(model.slot[1].icon, "bulb_on") == 0 && model.slot[1].led == LEDS_GREEN && model.slot[0].led == LEDS_OFF);
-    check("slots: pressed field, location LEDs", model.slot[3].pressed && !model.slot[0].pressed &&
+    check("slots: pressed field, location LEDs", model.slot[3].glow == UI_GLOW_FULL && model.slot[0].glow == 0 &&
                                                      model.slot[0].locate && model.slot[3].locate);
 
     panel->button_values = 0;
@@ -74,6 +76,36 @@ static void test_slots(panel_t *panel)
     check("slots: OFF shows IconA, no location LEDs",
           strcmp(model.slot[1].icon, "bulb_off") == 0 && model.slot[1].led == LEDS_OFF && !model.slot[0].locate);
     panel->page = 1;
+}
+
+// Full while held; after the release down in UI_GLOW_STEP steps to 0 at UI_GLOW_FADE_US. A tap that
+// no model saw held still fades from its release time.
+static void test_press_glow(panel_t *panel)
+{
+    static ui_model_t model;
+    ui_model_take(&model, panel, NOW_US);
+    check("glow: never released, none", model.slot[1].glow == 0);
+
+    panel_touch(panel, 1, true, NOW_US);
+    panel_touch(panel, 1, false, NOW_US + 30000);
+    ui_model_take(&model, panel, NOW_US + 30000);
+    check("glow: a tap fades from its release, one step down at once", model.slot[1].glow == UI_GLOW_FULL / UI_GLOW_STEP * UI_GLOW_STEP);
+    ui_model_take(&model, panel, NOW_US + 30000 + UI_GLOW_FADE_US / 2);
+    check("glow: half way through the fade, half (a whole step)",
+          model.slot[1].glow == 128);
+    ui_model_take(&model, panel, NOW_US + 30000 + UI_GLOW_FADE_US - 1);
+    check("glow: last moment of the fade, the lowest step gone", model.slot[1].glow == 0);
+    ui_model_take(&model, panel, NOW_US + 30000 + UI_GLOW_FADE_US);
+    check("glow: gone after the fade", model.slot[1].glow == 0 && model.slot[0].glow == 0);
+
+    int steps_seen = 0;
+    uint8_t last_glow = UI_GLOW_FULL;
+    for (uint64_t since_us = 0; since_us <= UI_GLOW_FADE_US; since_us += 1000) {
+        ui_model_take(&model, panel, NOW_US + 30000 + since_us);
+        steps_seen += model.slot[1].glow != last_glow;
+        last_glow = model.slot[1].glow;
+    }
+    check("glow: 8 steps down from full (a redraw each, not each refresh)", steps_seen == 8);
 }
 
 static void test_led_phases(panel_t *panel)
