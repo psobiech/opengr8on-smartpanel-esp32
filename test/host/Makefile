@@ -26,6 +26,7 @@ HDRS := $(wildcard $(CORE)/*.h $(MAIN)/*.h)
 # warnings off. Built once per `make clean` (make -j helps).
 LVGL_OBJS := $(patsubst $(LVGL)/src/%.c,$(OUT)/lvgl/%.o,$(shell find $(LVGL)/src -name '*.c' 2>/dev/null))
 LVGL_CFLAGS := -std=gnu11 -O1 -g -w -I. -I$(LVGL)
+UI_FONT_OBJS := $(patsubst $(MAIN)/%.c,$(OUT)/fonts/%.o,$(wildcard $(MAIN)/ui_font_*.c))
 
 TESTS := $(addprefix $(OUT)/,test_panel test_bus test_main test_ch422g test_display test_ui_model test_ui test_rs485_idle)
 
@@ -50,8 +51,14 @@ $(OUT)/test_ui_model: test_ui_model.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(
 	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_ui_model.c $(CORE)/panel_core.c
 
 # The screen rendered by the real LVGL, from the real UI model and panel core.
-$(OUT)/test_ui: test_ui.c $(MAIN)/ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS) $(OUT)/liblvgl.a
-	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(OUT)/liblvgl.a
+$(OUT)/test_ui: test_ui.c $(MAIN)/ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS) $(UI_FONT_OBJS) \
+		$(OUT)/liblvgl.a
+	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(UI_FONT_OBJS) $(OUT)/liblvgl.a
+
+# The generated UI fonts (tools/gen_fonts.sh): data, built like LVGL.
+$(OUT)/fonts/%.o: $(MAIN)/%.c lv_conf.h | $(LVGL)/lvgl.h
+	@mkdir -p $(dir $@)
+	$(CC) $(LVGL_CFLAGS) -c -o $@ $<
 
 $(OUT)/liblvgl.a: $(LVGL)/lvgl.h $(LVGL_OBJS)
 	$(AR) rcs $@ $(LVGL_OBJS)

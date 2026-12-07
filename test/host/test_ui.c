@@ -33,6 +33,7 @@ static void test_fields(void);
 static void test_oled(void);
 static void test_pages(void);
 static void test_redraw_only_on_change(void);
+static void test_fonts_cover_labels(void);
 static void render(void);
 static uint16_t field_pixel(int slot);
 static uint16_t center_pixel(const lv_obj_t *object);
@@ -64,6 +65,7 @@ int main(void)
     test_oled();
     test_pages();
     test_redraw_only_on_change();
+    test_fonts_cover_labels();
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
@@ -275,6 +277,41 @@ static void test_redraw_only_on_change(void)
     set_oled_dot(0, 0);
     refresh();
     check("redraw: changed OLED redrawn", s_oled_pixels[0] == rgb565(COLOR_OLED_LIT));
+}
+
+// Every character ui_model_label() lets through (the rest becomes '?') has a glyph in both UI
+// fonts: tools/gen_fonts.sh and font_has() in main/ui_model.c stay in step.
+static void test_fonts_cover_labels(void)
+{
+    static const lv_font_t *const fonts[] = {STATUS_FONT, LABEL_FONT};
+    int kept = 0;
+    int missing = 0;
+    for (uint32_t code_point = 0x20; code_point < 0x800; code_point++) {
+        char source[3] = {0};
+        if (code_point < 0x80) {
+            source[0] = (char)code_point;
+        } else {
+            source[0] = (char)(0xc0 | code_point >> 6);
+            source[1] = (char)(0x80 | (code_point & 0x3f));
+        }
+        char shown[UI_LABEL_BYTES];
+        ui_model_label(shown, source);
+        if (code_point != '?' && strcmp(shown, "?") == 0) {
+            continue; // not in the font: the model shows '?'
+        }
+        kept++;
+        uint32_t shown_code_point = code_point == 0x7f ? 0xb0 : code_point; // the panel font's degree
+        for (size_t i = 0; i < sizeof fonts / sizeof fonts[0]; i++) {
+            lv_font_glyph_dsc_t glyph;
+            if (!lv_font_get_glyph_dsc(fonts[i], &glyph, shown_code_point, 0)) {
+                printf("     no glyph U+%04lx in font %zu\n", (unsigned long)shown_code_point, i);
+                missing++;
+            }
+        }
+    }
+    check("fonts: ASCII (with 0x7f as the degree sign), Latin-1 and the 16 Polish letters kept by the model",
+          kept == (0x7f - 0x20 + 1) + (0x100 - 0xa0) + 16);
+    check("fonts: every character the model keeps has a glyph in both UI fonts", missing == 0);
 }
 
 static void render(void)

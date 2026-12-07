@@ -4,11 +4,13 @@
 gcov JSON for every .gcda in out/, merged per source file (a source compiled into several test
 binaries counts a line as covered if any of them ran it). Firmware sources are components/, main/
 and bootloader_components/; the ones no host test compiles are listed as untested. Third-party code
-(external/, managed_components/: LVGL, esp_lvgl_port) and the tests themselves are not counted.
+(external/, managed_components/: LVGL, esp_lvgl_port), generated data (the UI fonts,
+main/ui_font_*.c from tools/gen_fonts.sh) and the tests themselves are not counted.
 
 Outputs: table on stdout, out/coverage/summary.md, out/coverage/coverage.json.
 """
 import argparse
+import fnmatch
 import glob
 import gzip
 import json
@@ -23,6 +25,7 @@ BUILD = os.path.join(HERE, "out")  # Makefile OUT: test binaries and gcov data
 OUT = os.path.join(BUILD, "coverage")
 FIRMWARE_DIRECTORIES = ("components/", "main/", "bootloader_components/")
 FIRMWARE_PATTERNS = ("components/*/*.c", "main/*.c", "bootloader_components/*/*.c")
+GENERATED_PATTERNS = ("main/ui_font_*.c",)
 
 
 def relative_to_root(path, working_directory):
@@ -31,7 +34,8 @@ def relative_to_root(path, working_directory):
 
 
 def firmware_source(relative_path):
-    return relative_path.startswith(FIRMWARE_DIRECTORIES) and relative_path.endswith(".c")
+    return (relative_path.startswith(FIRMWARE_DIRECTORIES) and relative_path.endswith(".c") and
+            not any(fnmatch.fnmatch(relative_path, pattern) for pattern in GENERATED_PATTERNS))
 
 
 def c_coverage():
@@ -83,7 +87,7 @@ def untested_sources(tested):
     for pattern in FIRMWARE_PATTERNS:
         for path in glob.glob(os.path.join(ROOT, pattern)):
             relative_path = os.path.relpath(path, ROOT)
-            if relative_path not in tested:
+            if firmware_source(relative_path) and relative_path not in tested:
                 found.append(relative_path)
     return sorted(found)
 

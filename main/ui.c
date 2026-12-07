@@ -65,8 +65,12 @@
 #define COLOR_PAGE_DOT        0x4b5563
 #define COLOR_PAGE_DOT_ACTIVE 0xe8eaed
 
-#define STATUS_FONT (&lv_font_montserrat_20)
-#define LABEL_FONT  (&lv_font_montserrat_28)
+// Montserrat with ASCII, Latin-1 and the Polish letters (tools/gen_fonts.sh): what ui_model_label()
+// lets through
+LV_FONT_DECLARE(ui_font_montserrat_20)
+LV_FONT_DECLARE(ui_font_montserrat_28)
+#define STATUS_FONT (&ui_font_montserrat_20)
+#define LABEL_FONT  (&ui_font_montserrat_28)
 
 typedef struct {
     lv_obj_t *background;
