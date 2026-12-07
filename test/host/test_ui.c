@@ -1,8 +1,10 @@
 // Host tests for the screen (main/ui.c, included) rendered by the real LVGL into an 800x480 RGB565
 // frame, from the real UI model and panel core: start-up under the LVGL lock with the panel read
-// under the panel lock, a dark screen (not LVGL's empty white one), the status bar (link state,
-// address or SN, temperature), the 4 fields (layout, label, LED, location LED, press highlight),
-// redraw only on a change, the refresh timer period. The LVGL port and the locks are faked.
+// under the panel lock, a dark screen (not LVGL's empty white one), the layout (quadrant fields, OLED
+// in the middle, page dots above it, status bar below it), the status bar (link dot, address or SN,
+// temperature), the fields (label and LED in the outer corner, location LED, press highlight), the
+// OLED dot matrix, the page dots, redraw only on a change, the refresh timer period. The LVGL port
+// and the locks are faked.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +14,7 @@
 #define FAKE_LOCK   ((SemaphoreHandle_t)0x10)
 #define TEST_SERIAL 0x0f05e9cau
 #define NOW_US      100000000ll
+#define STATUS_Y    (OLED_Y + OLED_HEIGHT + STATUS_BAR_GAP)
 
 static int failures;
 
@@ -27,15 +30,20 @@ static void test_refresh_timer(void);
 static void test_link_and_identity(void);
 static void test_temperature(void);
 static void test_fields(void);
+static void test_oled(void);
+static void test_pages(void);
 static void test_redraw_only_on_change(void);
 static void render(void);
 static uint16_t field_pixel(int slot);
-static uint16_t led_pixel(int slot);
+static uint16_t center_pixel(const lv_obj_t *object);
+static uint16_t oled_pixel(int x, int y);
+static void set_oled_dot(int x, int y);
 static int count_pixels(const lv_obj_t *object, uint32_t color);
 static uint16_t pixel_at(int32_t x, int32_t y);
 static uint16_t rgb565(uint32_t color);
-static bool text_color_is(const lv_obj_t *label, uint32_t color);
+static bool background_is(const lv_obj_t *object, uint32_t color);
 static bool label_is(const lv_obj_t *label, const char *text);
+static bool coords_are(const lv_obj_t *object, int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 static void record(const char *call);
 static void check(const char *name, int condition);
 static void on_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels);
@@ -53,6 +61,8 @@ int main(void)
     test_link_and_identity();
     test_temperature();
     test_fields();
+    test_oled();
+    test_pages();
     test_redraw_only_on_change();
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
@@ -69,24 +79,26 @@ static void test_start(void)
 
     render();
     check("start: dark screen between the fields, not white",
-          pixel_at(SCREEN_WIDTH / 2, 300) == rgb565(COLOR_SCREEN) && rgb565(COLOR_SCREEN) != 0xffff);
-    check("start: status bar across the top", pixel_at(2, 2) == rgb565(COLOR_STATUS_BAR) &&
-                                                  pixel_at(SCREEN_WIDTH - 3, STATUS_BAR_HEIGHT - 1) ==
-                                                      rgb565(COLOR_STATUS_BAR) &&
-                                                  pixel_at(2, STATUS_BAR_HEIGHT) == rgb565(COLOR_SCREEN));
+          pixel_at(SCREEN_WIDTH / 2, 4) == rgb565(COLOR_SCREEN) && rgb565(COLOR_SCREEN) != 0xffff);
 
     static const lv_area_t expected[PANEL_SLOTS] = {
-        {8, 56, 395, 259}, {404, 56, 791, 259}, {8, 268, 395, 471}, {404, 268, 791, 471}};
+        {8, 8, 395, 235}, {404, 8, 791, 235}, {8, 244, 395, 471}, {404, 244, 791, 471}};
     bool layout_ok = true;
     for (int slot = 0; slot < PANEL_SLOTS; slot++) {
-        lv_area_t area;
-        lv_obj_get_coords(s_ui.field[slot].background, &area);
-        layout_ok = layout_ok && memcmp(&area, &expected[slot], sizeof area) == 0 &&
+        const lv_area_t *area = &expected[slot];
+        layout_ok = layout_ok && coords_are(s_ui.field[slot].background, area->x1, area->y1, area->x2, area->y2) &&
                     field_pixel(slot) == rgb565(COLOR_FIELD);
     }
-    check("start: fields 2x2 under the status bar, 8 px apart and from the edges", layout_ok);
-    check("start: the SN shown while waiting for the CLU", label_is(s_ui.identity, "SN 0f05e9ca") &&
-                                                               count_pixels(s_ui.identity, COLOR_TEXT) > 0);
+    check("layout: fields are the quadrants, 8 px apart and from the edges", layout_ok);
+    check("layout: OLED 384x192 in the middle, over the fields' inner corners",
+          coords_are(s_ui.oled, 208, 144, 591, 335));
+    check("layout: page dots centred, 12 px above the OLED",
+          coords_are(s_ui.page_dot[0], 365, 122, 374, 131) && coords_are(s_ui.page_dot[3], 425, 122, 434, 131));
+    check("layout: status bar under the OLED, as wide",
+          coords_are(lv_obj_get_parent(s_ui.link), 208, 344, 591, 379) &&
+              pixel_at(SCREEN_WIDTH / 2, STATUS_Y + 1) == rgb565(COLOR_STATUS_BAR));
+    check("start: the SN shown while waiting for the CLU",
+          label_is(s_ui.identity, "SN 0f05e9ca") && count_pixels(s_ui.identity, COLOR_TEXT) > 0);
 }
 
 // The timer created by ui_start() (LVGL tick still 0): redraws after UI_REFRESH_MS, not before.
@@ -105,20 +117,19 @@ static void test_refresh_timer(void)
 static void test_link_and_identity(void)
 {
     refresh();
-    check("link: waiting for the CLU, grey",
-          label_is(s_ui.link, "Waiting for CLU") && text_color_is(s_ui.link, COLOR_GREY));
+    render();
+    check("link: waiting for the CLU, grey dot",
+          background_is(s_ui.link, COLOR_GREY) && center_pixel(s_ui.link) == rgb565(COLOR_GREY));
 
     s_test_panel.address = 5;
     s_test_panel.last_poll_us = (uint64_t)(NOW_US - 1000000);
     refresh();
     check("link: polled within 2 s, online, green, the address instead of the SN",
-          label_is(s_ui.link, "Online") && text_color_is(s_ui.link, COLOR_GREEN) &&
-              label_is(s_ui.identity, "Address 5"));
+          background_is(s_ui.link, COLOR_GREEN) && label_is(s_ui.identity, "Address 5"));
 
     s_test_panel.last_poll_us = (uint64_t)(NOW_US - 3000000);
     refresh();
-    check("link: addressed, no poll lately, amber",
-          label_is(s_ui.link, "Addressed") && text_color_is(s_ui.link, COLOR_AMBER));
+    check("link: addressed, no poll lately, amber", background_is(s_ui.link, COLOR_AMBER));
 
     s_test_panel.address = 0;
     s_test_panel.last_poll_us = 0;
@@ -150,8 +161,13 @@ static void test_temperature(void)
     }
     render();
     lv_font_glyph_dsc_t glyph;
-    check("temperature: rendered, the status font has the degree sign",
-          count_pixels(s_ui.temperature, COLOR_TEXT) > 0 && lv_font_get_glyph_dsc(STATUS_FONT, &glyph, 0xb0, 0));
+    lv_area_t bar;
+    lv_area_t temperature;
+    lv_obj_get_coords(lv_obj_get_parent(s_ui.temperature), &bar);
+    lv_obj_get_coords(s_ui.temperature, &temperature);
+    check("temperature: rendered at the bar's right end, the status font has the degree sign",
+          count_pixels(s_ui.temperature, COLOR_TEXT) > 0 && temperature.x2 == bar.x2 - STATUS_BAR_PADDING &&
+              lv_font_get_glyph_dsc(STATUS_FONT, &glyph, 0xb0, 0));
     s_test_panel.has_temperature = false;
 }
 
@@ -170,9 +186,20 @@ static void test_fields(void)
                                                       label_is(s_ui.field[3].label, "Kuchnia") &&
                                                       label_is(s_ui.field[1].label, ""));
     check("fields: label text rendered", count_pixels(s_ui.field[0].label, COLOR_TEXT) > 0);
-    check("fields: green and red LEDs", led_pixel(0) == rgb565(COLOR_GREEN) && led_pixel(1) == rgb565(COLOR_RED));
+    check("fields: LED 16 px from the outer corner",
+          coords_are(s_ui.field[0].led, 24, 24, 43, 43) && coords_are(s_ui.field[3].led, 756, 436, 775, 455));
+    lv_area_t led;
+    lv_area_t label;
+    lv_obj_get_coords(s_ui.field[0].led, &led);
+    lv_obj_get_coords(s_ui.field[0].label, &label);
+    bool left_ok = label.x1 == led.x2 + 1 + LED_LABEL_GAP;
+    lv_obj_get_coords(s_ui.field[3].led, &led);
+    lv_obj_get_coords(s_ui.field[3].label, &label);
+    check("fields: label beside the LED, towards the middle", left_ok && label.x2 == led.x1 - 1 - LED_LABEL_GAP);
+    check("fields: green and red LEDs", center_pixel(s_ui.field[0].led) == rgb565(COLOR_GREEN) &&
+                                            center_pixel(s_ui.field[1].led) == rgb565(COLOR_RED));
     check("fields: an LED off shows the location LED (ButtonsLEDMode 1)",
-          !lv_obj_is_hidden(s_ui.field[2].led) && led_pixel(2) == rgb565(COLOR_LOCATE));
+          !lv_obj_is_hidden(s_ui.field[2].led) && center_pixel(s_ui.field[2].led) == rgb565(COLOR_LOCATE));
     check("fields: pressed field highlighted, the others not",
           field_pixel(3) == rgb565(COLOR_FIELD_PRESSED) && field_pixel(0) == rgb565(COLOR_FIELD));
 
@@ -181,24 +208,73 @@ static void test_fields(void)
     refresh();
     render();
     check("fields: without location LEDs an LED off is not shown",
-          lv_obj_is_hidden(s_ui.field[2].led) && led_pixel(2) == rgb565(COLOR_FIELD) &&
+          lv_obj_is_hidden(s_ui.field[2].led) && center_pixel(s_ui.field[2].led) == rgb565(COLOR_FIELD) &&
               !lv_obj_is_hidden(s_ui.field[0].led));
     check("fields: released field back to normal", field_pixel(3) == rgb565(COLOR_FIELD));
+    for (int button = 0; button < 4; button++) {
+        s_test_panel.label[button][0] = '\0';
+        s_test_panel.led[button] = LEDS_OFF;
+    }
+    s_test_panel.buttons_led_mode = 1;
 }
 
-// The model is compared with what is shown: an unchanged panel leaves the widgets alone.
+// Each panel pixel a 2x2 dot in a 3x3 cell; lit, unlit and the gap between.
+static void test_oled(void)
+{
+    memset(s_test_panel.oled_shown, 0, sizeof s_test_panel.oled_shown);
+    set_oled_dot(0, 0);
+    set_oled_dot(127, 63);
+    set_oled_dot(9, 10);
+    refresh();
+    render();
+    check("OLED: a lit pixel is a 2x2 dot", oled_pixel(0, 0) == rgb565(COLOR_OLED_LIT) &&
+                                                oled_pixel(1, 1) == rgb565(COLOR_OLED_LIT));
+    check("OLED: 1-pixel gap after each dot", oled_pixel(2, 0) == rgb565(COLOR_OLED_BACKGROUND) &&
+                                                  oled_pixel(0, 2) == rgb565(COLOR_OLED_BACKGROUND));
+    check("OLED: an unlit pixel faintly visible", oled_pixel(3, 0) == rgb565(COLOR_OLED_UNLIT));
+    check("OLED: corners and bit order (MSB leftmost, 16 bytes a row)",
+          oled_pixel(381, 189) == rgb565(COLOR_OLED_LIT) && oled_pixel(27, 30) == rgb565(COLOR_OLED_LIT) &&
+              oled_pixel(24, 30) == rgb565(COLOR_OLED_UNLIT) && oled_pixel(30, 30) == rgb565(COLOR_OLED_UNLIT));
+
+    memset(s_test_panel.oled_shown, 0, sizeof s_test_panel.oled_shown);
+    refresh();
+    render();
+    check("OLED: cleared", oled_pixel(0, 0) == rgb565(COLOR_OLED_UNLIT) &&
+                               oled_pixel(381, 189) == rgb565(COLOR_OLED_UNLIT));
+}
+
+static void test_pages(void)
+{
+    s_test_panel.page = 2;
+    refresh();
+    render();
+    check("pages: the current page's dot bright, the others dim",
+          center_pixel(s_ui.page_dot[1]) == rgb565(COLOR_PAGE_DOT_ACTIVE) &&
+              center_pixel(s_ui.page_dot[0]) == rgb565(COLOR_PAGE_DOT) &&
+              center_pixel(s_ui.page_dot[3]) == rgb565(COLOR_PAGE_DOT));
+    s_test_panel.page = 1;
+    refresh();
+}
+
+// The model is compared with what is shown: an unchanged panel leaves the widgets alone, an
+// unchanged OLED is not redrawn when something else changes.
 static void test_redraw_only_on_change(void)
 {
     refresh();
-    lv_label_set_text(s_ui.link, "marker");
+    lv_label_set_text(s_ui.identity, "marker");
     s_calls[0] = '\0';
     refresh();
-    check("redraw: same panel state, widgets untouched", label_is(s_ui.link, "marker"));
-    check("redraw: the panel still read under its lock",
-          strcmp(s_calls, "panel lock; time; panel unlock; ") == 0);
+    check("redraw: same panel state, widgets untouched", label_is(s_ui.identity, "marker"));
+    check("redraw: the panel still read under its lock", strcmp(s_calls, "panel lock; time; panel unlock; ") == 0);
+
+    s_oled_pixels[0] = 0x1234;
     s_test_panel.address = 7;
     refresh();
-    check("redraw: changed state shown", label_is(s_ui.link, "Addressed") && label_is(s_ui.identity, "Address 7"));
+    check("redraw: changed state shown, the unchanged OLED not redrawn",
+          label_is(s_ui.identity, "Address 7") && s_oled_pixels[0] == 0x1234);
+    set_oled_dot(0, 0);
+    refresh();
+    check("redraw: changed OLED redrawn", s_oled_pixels[0] == rgb565(COLOR_OLED_LIT));
 }
 
 static void render(void)
@@ -206,19 +282,31 @@ static void render(void)
     lv_refr_now(NULL);
 }
 
-// Inside the bottom-left corner: away from the label (centre), the LED (top right) and the rounding.
+// On the field's outer edge, half way down: away from the label and LED (corner) and the OLED.
 static uint16_t field_pixel(int slot)
 {
     lv_area_t area;
     lv_obj_get_coords(s_ui.field[slot].background, &area);
-    return pixel_at(area.x1 + 2 * FIELD_RADIUS, area.y2 - 2 * FIELD_RADIUS);
+    int32_t x = slot % FIELD_COLUMNS ? area.x2 - 2 * FIELD_RADIUS : area.x1 + 2 * FIELD_RADIUS;
+    return pixel_at(x, (area.y1 + area.y2) / 2);
 }
 
-static uint16_t led_pixel(int slot)
+static uint16_t center_pixel(const lv_obj_t *object)
 {
     lv_area_t area;
-    lv_obj_get_coords(s_ui.field[slot].led, &area);
+    lv_obj_get_coords(object, &area);
     return pixel_at((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2);
+}
+
+// x, y in OLED canvas pixels (0..383, 0..191)
+static uint16_t oled_pixel(int x, int y)
+{
+    return pixel_at(OLED_X + x, OLED_Y + y);
+}
+
+static void set_oled_dot(int x, int y)
+{
+    s_test_panel.oled_shown[y * (OLED_W / 8) + x / 8] |= (uint8_t)(0x80 >> (x % 8));
 }
 
 static int count_pixels(const lv_obj_t *object, uint32_t color)
@@ -244,14 +332,26 @@ static uint16_t rgb565(uint32_t color)
     return lv_color_to_u16(lv_color_hex(color));
 }
 
-static bool text_color_is(const lv_obj_t *label, uint32_t color)
+static bool background_is(const lv_obj_t *object, uint32_t color)
 {
-    return lv_color_eq(lv_obj_get_style_text_color(label, LV_PART_MAIN), lv_color_hex(color));
+    return lv_color_eq(lv_obj_get_style_bg_color(object, LV_PART_MAIN), lv_color_hex(color));
 }
 
 static bool label_is(const lv_obj_t *label, const char *text)
 {
     return strcmp(lv_label_get_text(label), text) == 0;
+}
+
+static bool coords_are(const lv_obj_t *object, int32_t x1, int32_t y1, int32_t x2, int32_t y2)
+{
+    lv_area_t area;
+    lv_obj_get_coords(object, &area);
+    bool equal = area.x1 == x1 && area.y1 == y1 && area.x2 == x2 && area.y2 == y2;
+    if (!equal) {
+        printf("     coords %d,%d..%d,%d, expected %d,%d..%d,%d\n", (int)area.x1, (int)area.y1, (int)area.x2,
+               (int)area.y2, (int)x1, (int)y1, (int)x2, (int)y2);
+    }
+    return equal;
 }
 
 static void record(const char *call)

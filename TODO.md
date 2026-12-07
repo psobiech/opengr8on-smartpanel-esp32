@@ -101,8 +101,13 @@ scan-out); the UI slice is the check.
   redrawn from the model every 40 ms when it changed (LVGL timer, panel lock inside the LVGL lock).
   Host test renders with the real LVGL (`managed_components/`, `test/host/lv_conf.h`, not counted
   in the coverage) and checks pixels. Fonts: Montserrat 20 / 28 (ASCII + `°` only).
-- [ ] UI: OLED canvas, page dots, icons; a font with Latin-1 and the Polish letters (the built-in
-  Montserrat has none: `ł` etc. show as missing glyphs).
+- [x] UI layout as the RP2350 panel: fields = the screen's quadrants (LED in the outer corner, label
+  beside it, one line with "..."), the OLED 3x in the middle (canvas 384x192, 2x2 dots with a
+  1-pixel gap, unlit dots faintly visible; buffer in PSRAM: `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY`,
+  redrawn only when the OLED changed), page dots above it, status bar below it (link dot grey /
+  amber / green, address or SN, temperature). Board check: the look, no tearing on OLED changes.
+- [ ] UI: icons; a font with Latin-1 and the Polish letters (the built-in Montserrat has none: `ł`
+  etc. show as missing glyphs); press highlight fading (RP2350: corner glow, 260 ms).
 - [x] `CH422G` driver (`main/ch422g.c` over `i2c_master`, `test_ch422g.c`): backlight, LCD reset,
   touch reset, SD CS; at boot touch / LCD out of reset, backlight off, SD CS low; an I2C error is
   logged, the TFBUS module keeps running. Why not `esp_io_expander_ch422g`: two I2C writes do not
