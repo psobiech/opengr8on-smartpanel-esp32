@@ -1,5 +1,6 @@
 // GT911 touch controller on the board's I2C bus: reset with the address select, touch / leave
-// levels, reports of up to GT911_MAX_POINTS fingers with the controller's track id.
+// levels, reports of up to GT911_MAX_POINTS fingers with the controller's track id and contact size,
+// and its large-touch (palm) flag.
 #pragma once
 
 #include <stdbool.h>
@@ -13,10 +14,12 @@
 typedef struct {
     uint16_t x;
     uint16_t y;
+    uint16_t size;    // contact area (the controller's units): a palm is far larger than a fingertip
     uint8_t track_id; // the same finger keeps its id while it stays on the glass
 } gt911_point_t;
 
 typedef struct {
+    bool large_touch; // the controller saw a large contact (a palm)
     uint8_t point_count;
     gt911_point_t point[GT911_MAX_POINTS];
 } gt911_report_t;

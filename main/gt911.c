@@ -26,6 +26,7 @@
 #define GT911_REG_POINTS     0x814f
 
 #define GT911_STATUS_READY      0x80
+#define GT911_STATUS_LARGE      0x40 // large touch detected
 #define GT911_STATUS_POINT_MASK 0x0f
 #define GT911_POINT_BYTES       8 // track id, x (2), y (2), size (2), reserved
 #define GT911_CONFIG_LENGTH     184
@@ -109,6 +110,7 @@ esp_err_t gt911_read(gt911_report_t *report, bool *has_report)
     if (result != ESP_OK) {
         return result;
     }
+    report->large_touch = (status & GT911_STATUS_LARGE) != 0;
     report->point_count = point_count;
     for (int i = 0; i < point_count; i++) {
         const uint8_t *bytes = &points[i * GT911_POINT_BYTES];
@@ -116,6 +118,7 @@ esp_err_t gt911_read(gt911_report_t *report, bool *has_report)
             .track_id = bytes[0],
             .x = (uint16_t)(bytes[1] | bytes[2] << 8),
             .y = (uint16_t)(bytes[3] | bytes[4] << 8),
+            .size = (uint16_t)(bytes[5] | bytes[6] << 8),
         };
     }
     *has_report = true;

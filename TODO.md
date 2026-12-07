@@ -165,6 +165,19 @@ empty default screen (no UI yet), not a scan-out fault.
   still waits 80 ms (a drag must not press).
 - [x] board check (2026-12-07): GT911 found, coordinates match the screen, taps / holds / swipes
   work, latency fine after the changes above.
+- [x] palm (not on the RP2350 panel): the GT911's large-touch flag (status bit 6), a contact of
+  `CONFIG_PANEL_PALM_SIZE` (165) or `CONFIG_PANEL_PALM_CONTACTS` contacts at once (3, `CONFIG_PANEL_PALM_BY_CONTACTS` on by default,
+  menuconfig Touch) cancels the fingers' presses and holds button 1
+  until the touch lifts (`panel_button_hold`: any page, the display blank or not; a field showing it
+  glows); the rest of the touch is swallowed as the waking touch. Logged with the contacts and the
+  largest size, and the release; every touch logged when it ends (largest contact, most contacts,
+  the flag) for tuning.
+- [x] board check (2026-12-07), "touch ended" lines: fingertips 19..37 (at most 2 contacts, no
+  flag); palms 56..153 largest contact, 2..5 contacts, the flag in 10 of 47 (with 0 contacts), all
+  detected (36 by 3 contacts, 10 by the flag, 1 by size 150); a full thumb 125..170 (1 contact,
+  no flag): size cannot tell a thumb from a palm; `PANEL_PALM_SIZE` 165, above most thumbs (a full
+  thumb press of 165+ is a palm); every palm above had 3 contacts or the flag.
+- [ ] board check: no gesture before a palm.
 
 Plan:
 - GT911 over `i2c_master` (address 0x5D: INT low during the CH422G reset), read at 100 Hz or on INT;

@@ -53,6 +53,35 @@ menu "Touch"
         help
             Signal below which a touch ends; below the touch level.
 
+    config PANEL_PALM_SIZE
+        int "Palm: contact size"
+        range 1 65535
+        default 165
+        help
+            A contact at least this large (the GT911's size units) is a palm, as are the GT911's
+            own large-touch flag and several contacts at once (below): the fingers' presses are
+            cancelled and button 1 is held, on any page, until all is lifted (a quick palm is a
+            click, a long one a hold). On the board (2026-12-07): fingertips 19..37, a full thumb
+            125..170, the largest contact of a palm 56..153; most palms are caught by the contacts
+            or the flag. A detected palm is logged ("touch: palm ..."), and every touch when it
+            ends with its largest contact, most contacts at once and the large-touch flag
+            ("touch: touch ended ...").
+
+    config PANEL_PALM_BY_CONTACTS
+        bool "Palm: several contacts at once"
+        default y
+        help
+            A hand often lands as several ordinary contacts, none of them large: this many at once
+            is a palm too. Off: as many fields as fingers can be pressed at once.
+
+    config PANEL_PALM_CONTACTS
+        int "Palm: contacts at once"
+        depends on PANEL_PALM_BY_CONTACTS
+        range 2 5
+        default 3
+        help
+            Contacts on the glass at the same time that make a palm (the GT911 reports up to 5).
+
 endmenu
 
 menu "Temperature"

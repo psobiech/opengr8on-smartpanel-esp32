@@ -34,6 +34,7 @@ static void test_unicast_frames(void);
 static void test_clu_restart(void);
 static void test_press_across_page_change(void);
 static void test_side_slots(void);
+static void test_button_hold(void);
 static void test_negative_temperature(void);
 static void test_led_flash_during_flash(void);
 static void test_monostable_led(void);
@@ -603,6 +604,7 @@ int main(int argc, char **argv)
     test_clu_restart();
     test_press_across_page_change();
     test_side_slots();
+    test_button_hold();
     test_negative_temperature();
     test_led_flash_during_flash();
     test_monostable_led();
@@ -840,6 +842,79 @@ static void test_side_slots(void)
              "aa000e00100010000000000000000000a4 aa000e00100000000000000000000000b4 aa0001ab ");
     panel->led[15] = LEDS_RED;
     check("side slot 7 shows button 15's LED", panel_slot_led(panel, 7, now) == LEDS_RED);
+}
+
+// A button held wherever it is shown (the board's palm), on any page: a monostable one is 1 until
+// the release, a bistable one toggles on the press, a locked one stays; a field still holding it
+// keeps it; the field showing it fades its highlight after the release.
+static void test_button_hold(void)
+{
+    static panel_t hold_panel = {.transmit = on_tx, .log = on_log};
+    panel_t *panel = &hold_panel;
+    addressed_panel(panel);
+    panel->page = 2; // button 0 is not shown
+    uint16_t frequency_hz, duration_ms, volume;
+    panel_button_hold(panel, 0, true, now);
+    check("hold: key click", panel_take_beep(panel, &frequency_hz, &duration_ms, &volume) && frequency_hz == 2700);
+    check("hold: monostable 1 while held", panel->button_values == 1 && panel->held_buttons == 1);
+    uint32_t version = panel->version;
+    panel_button_hold(panel, 0, true, now);
+    check("hold: pressed again, nothing", panel->version == version && !panel_take_beep(panel, &frequency_hz, &duration_ms, &volume));
+    tx_reset();
+    poll(panel, 0x12);
+    poll(panel, 0x12);
+    check_tx("hold on page 2: button 0 Value 1, then nothing while held",
+             "aa000e01000100000000000000000000a4 aa0001ab ");
+    now += 1000;
+    panel_button_hold(panel, 0, false, now);
+    check("hold: released, back to 0, its LED green until the fade ends (page 2: not on slot 0)",
+          panel->button_values == 0 && panel->held_buttons == 0 && panel_slot_led(panel, 0, now) == LEDS_OFF &&
+              panel->monostable_led_until_us[0] == now + PANEL_RELEASE_FADE_US);
+    check("hold: no field shows it, no highlight", panel->slot_release_us[0] == 0);
+    tx_reset();
+    poll(panel, 0x12);
+    check_tx("hold released: button 0 Value 0", "aa000e01000000000000000000000000a5 ");
+    version = panel->version;
+    panel_button_hold(panel, 0, false, now);
+    check("hold: released again, nothing", panel->version == version);
+
+    panel->page = 1;
+    panel_button_hold(panel, 0, true, now);
+    now += 1000;
+    panel_button_hold(panel, 0, false, now);
+    check("hold: the field showing it fades its highlight, LED fading",
+          panel->slot_release_us[0] == now && !panel->slot_down[0] && panel_slot_led(panel, 0, now) == LEDS_GREEN &&
+              panel_slot_led_fading(panel, 0, now));
+
+    panel_button_hold(panel, 0, true, now);
+    panel_touch(panel, 0, true, now);
+    panel_touch(panel, 0, false, now);
+    check("hold: a field released while the board holds the button: still 1", panel->button_values == 1);
+    uint64_t released_us = now;
+    panel_touch(panel, 0, true, now);
+    now += 1000;
+    panel_button_hold(panel, 0, false, now);
+    check("hold: released while a field still holds it: 1, the held field keeps its highlight",
+          panel->button_values == 1 && panel->slot_down[0] && panel->slot_release_us[0] == released_us);
+    panel_touch(panel, 0, false, now);
+    check("hold: then the field released: 0", panel->button_values == 0);
+
+    panel->button_mode[1] = BUTTON_MODE_BISTABLE;
+    panel_button_hold(panel, 1, true, now);
+    panel_button_hold(panel, 1, false, now);
+    check("hold: bistable toggled on, kept on the release", panel->button_values == 2);
+    panel_button_hold(panel, 1, true, now);
+    panel_button_hold(panel, 1, false, now);
+    check("hold: bistable toggled off", panel->button_values == 0);
+    panel->button_mode[2] = BUTTON_MODE_LOCKED;
+    panel_button_hold(panel, 2, true, now);
+    check("hold: locked kept", panel->button_values == 0);
+    panel_button_hold(panel, 2, false, now);
+
+    version = panel->version;
+    panel_button_hold(panel, -1, true, now);
+    panel_button_hold(panel, PANEL_BUTTONS, true, now);
+    check("hold: no such button, nothing", panel->version == version && panel->held_buttons == 0);
 }
 
 // Temperature in 0.1 C, two's complement LE16.

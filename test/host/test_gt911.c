@@ -1,7 +1,7 @@
 // Host tests for the GT911 driver (main/gt911.c, included) against a fake register map: reset with
 // INT low (address 0x5D) through the CH422G line, product id check, touch / leave levels written
-// only when they differ (config checksum, "fresh"), reports (ready bit, track id and coordinates,
-// status cleared, at most 5 points), every I2C / expander error returned.
+// only when they differ (config checksum, "fresh"), reports (ready bit, track id, coordinates and size,
+// the large-touch flag, status cleared, at most 5 points), every I2C / expander error returned.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +26,7 @@ static void test_levels(void);
 static void test_read(void);
 static void test_read_errors(void);
 static void reset_calls(void);
-static void set_point(int index, uint8_t track_id, uint16_t x, uint16_t y);
+static void set_point(int index, uint8_t track_id, uint16_t x, uint16_t y, uint16_t size);
 static esp_err_t record(const char *call);
 static void check(const char *name, int condition);
 
@@ -126,15 +126,21 @@ static void test_read(void)
               strcmp(s_calls, "read 814e+1; ") == 0);
 
     s_registers[GT911_REG_STATUS] = 0x82;
-    set_point(0, 3, 0x123, 0x1e0);
-    set_point(1, 7, 799, 5);
+    set_point(0, 3, 0x123, 0x1e0, 0x0135);
+    set_point(1, 7, 799, 5, 30);
     reset_calls();
     check("read: two points, status cleared for the next report",
           gt911_read(&report, &has_report) == ESP_OK && has_report && report.point_count == 2 &&
               strcmp(s_calls, "read 814e+1; read 814f+16; write 814e+1; ") == 0 && s_registers[GT911_REG_STATUS] == 0);
-    check("read: track id, x and y (little-endian)",
+    check("read: track id, x, y and size (little-endian)",
           report.point[0].track_id == 3 && report.point[0].x == 0x123 && report.point[0].y == 0x1e0 &&
-              report.point[1].track_id == 7 && report.point[1].x == 799 && report.point[1].y == 5);
+              report.point[0].size == 0x135 && report.point[1].track_id == 7 && report.point[1].x == 799 &&
+              report.point[1].y == 5 && report.point[1].size == 30);
+    check("read: no large touch", !report.large_touch);
+
+    s_registers[GT911_REG_STATUS] = 0xc1;
+    check("read: large touch flag (status bit 6)",
+          gt911_read(&report, &has_report) == ESP_OK && has_report && report.large_touch && report.point_count == 1);
 
     s_registers[GT911_REG_STATUS] = 0x80;
     reset_calls();
@@ -169,7 +175,7 @@ static void reset_calls(void)
     s_call_count = 0;
 }
 
-static void set_point(int index, uint8_t track_id, uint16_t x, uint16_t y)
+static void set_point(int index, uint8_t track_id, uint16_t x, uint16_t y, uint16_t size)
 {
     uint8_t *bytes = &s_registers[GT911_REG_POINTS + index * GT911_POINT_BYTES];
     bytes[0] = track_id;
@@ -177,6 +183,8 @@ static void set_point(int index, uint8_t track_id, uint16_t x, uint16_t y)
     bytes[2] = (uint8_t)(x >> 8);
     bytes[3] = (uint8_t)y;
     bytes[4] = (uint8_t)(y >> 8);
+    bytes[5] = (uint8_t)size;
+    bytes[6] = (uint8_t)(size >> 8);
 }
 
 // Appends the call; returns an error if it is the one that fails.

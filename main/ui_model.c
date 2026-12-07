@@ -41,10 +41,11 @@ void ui_model_take(ui_model_t *model, const panel_t *panel, uint64_t now_us)
     model->sleep = ui_model_sleep(panel, now_us);
 }
 
-// A tap shorter than a refresh is still seen: the fade starts at the release time.
+// Full while the field, or the board (panel_button_hold), holds its button. A tap shorter than a
+// refresh is still seen: the fade starts at the release time.
 static uint8_t press_glow(const panel_t *panel, int slot, uint64_t now_us)
 {
-    if (panel->slot_down[slot]) {
+    if (panel->slot_down[slot] || ((panel->held_buttons >> panel_slot_button(panel, slot)) & 1)) {
         return UI_GLOW_FULL;
     }
     uint64_t released_us = panel->slot_release_us[slot];

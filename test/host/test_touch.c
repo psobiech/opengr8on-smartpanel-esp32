@@ -4,12 +4,17 @@
 // swipe-only middle of the OLED,
 // press after 80 ms or on a tap, release debounce, several fingers on one field, drags (no press, or
 // the press cancelled), swipes (gestures, page flip), stale reports, display activity, the touch
-// that wakes a blank display swallowed (not a dimmed one), the task loop.
+// that wakes a blank display swallowed (not a dimmed one), the palm (large contact, GT911 flag or
+// several contacts: button 1 held until it lifts, the rest of the touch swallowed), the log line of
+// each touch, the task loop.
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static int s_palm_contacts = 3;
+#define CONFIG_PANEL_PALM_CONTACTS s_palm_contacts
 
 #include "../../main/touch.c"
 
@@ -54,8 +59,23 @@ static void test_drag(void);
 static void test_swipe(void);
 static void test_stale_and_errors(void);
 static void test_waking_touch(void);
+static void test_palm(void);
 static void test_task(void);
 static void fingers(int point_count, ...);
+static void palm(uint16_t size, bool large_touch);
+// One new report: a contact of this size at (200, 100), track id 1, with or without the GT911's
+// large-touch flag; a size of 0: no points, only the flag.
+static void palm(uint16_t size, bool large_touch)
+{
+    s_next_report = (gt911_report_t){.large_touch = large_touch};
+    if (size) {
+        s_next_report.point_count = 1;
+        s_next_report.point[0] = (gt911_point_t){.x = 200, .y = 100, .size = size, .track_id = 1};
+    }
+    s_next_has_report = true;
+    poll(s_now_us);
+}
+
 static void no_new_report(uint64_t after_us);
 static void lift_all(void);
 static bool button_toggled(int button);
@@ -78,6 +98,7 @@ int main(void)
     test_swipe();
     test_stale_and_errors();
     test_waking_touch();
+    test_palm();
     test_task();
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
@@ -198,9 +219,11 @@ static void test_fields(void)
     }
 
     s_test_panel.button_values = 0;
+    s_palm_contacts = GT911_MAX_POINTS + 1; // palm by contacts off
     fingers(5, 1, 600, 100, 2, 200, 400, 3, 600, 400, 4, 340, 240, 5, 740, 300);
     s_now_us += 80 * MS;
     fingers(5, 1, 600, 100, 2, 200, 400, 3, 600, 400, 4, 340, 240, 5, 740, 300);
+    s_palm_contacts = 3;
     check("fields: four fingers press four fields at once",
           s_test_panel.slot_down[1] && s_test_panel.slot_down[2] && s_test_panel.slot_down[3] &&
               s_test_panel.slot_down[6] && !s_test_panel.slot_down[0]);
@@ -344,6 +367,90 @@ static void test_waking_touch(void)
     lift_all();
 }
 
+// A contact of 165, PALM_CONTACTS (3) contacts at once or the GT911's large-touch flag: the fingers' presses cancelled, button 1
+// (monostable here) held on any page until the touch lifts, as a finger on its field; the rest of the
+// touch presses nothing, the next one does.
+static void test_palm(void)
+{
+    s_test_panel.button_mode[0] = BUTTON_MODE_MONOSTABLE;
+    s_test_panel.button_values = 0;
+    s_test_panel.page = 2;
+    fingers(1, 1, 200, 100);
+    s_now_us += 80 * MS;
+    palm(164, false);
+    check("palm: a contact of 164 (a full thumb) is a finger", s_test_panel.slot_down[0] && button_toggled(4) && !button_toggled(0));
+    s_logs[0] = '\0';
+    s_now_us += 10 * MS;
+    fingers(3, 1, 200, 100, 2, 600, 100, 3, 600, 400);
+    check("palm: the finger's press cancelled", !s_test_panel.slot_down[0]);
+    check("palm: button 1 held on page 2", button_toggled(0) && s_test_panel.held_buttons == 1 && s_test_panel.page == 2);
+    check("palm: logged",
+          strcmp(s_logs, "I touch: palm (3 contacts, largest 0, GT911 large touch 0): button 1 held\n") == 0);
+    s_now_us += 80 * MS;
+    palm(300, true);
+    s_now_us += 80 * MS;
+    fingers(2, 1, 200, 100, 3, 600, 400);
+    s_now_us += 80 * MS;
+    fingers(2, 1, 200, 100, 3, 600, 400);
+    check("palm: held while any of the touch stays, the fingers left press nothing",
+          button_toggled(0) && !s_test_panel.slot_down[0] && !s_test_panel.slot_down[3] && !button_toggled(7));
+    s_logs[0] = '\0';
+    s_now_us += 10 * MS;
+    fingers(0);
+    s_now_us += 20 * MS;
+    fingers(0);
+    check("palm: still held 30 ms after the last touch (debounce)", button_toggled(0));
+    s_now_us += 10 * MS;
+    fingers(0);
+    check("palm: released 40 ms after the lift, nothing else pressed",
+          !button_toggled(0) && s_test_panel.held_buttons == 0 && !s_test_panel.slot_down[0] && !button_toggled(7));
+    check("palm: release logged, then the touch: largest contact, most contacts, the flag seen in it",
+          strcmp(s_logs, "I touch: palm lifted: button 1 released\n"
+                         "I touch: touch ended: largest contact 300, 3 contacts at most, GT911 large touch 1\n") == 0);
+    s_test_panel.button_values = 0;
+    fingers(1, 1, 200, 100);
+    s_now_us += 80 * MS;
+    fingers(1, 1, 200, 100);
+    check("palm: the next touch presses", s_test_panel.slot_down[0] && button_toggled(4) && !button_toggled(0));
+    lift_all();
+
+    s_test_panel.button_values = 0;
+    s_test_panel.display_on = false;
+    s_test_panel.display_off_us = s_now_us - UI_BLANK_AFTER_US;
+    palm(0, true);
+    check("palm: the large-touch flag alone, on a blank display: woken, button 1 held",
+          s_test_panel.display_on && button_toggled(0));
+    s_now_us += 30 * MS;
+    palm(0, true);
+    s_now_us += 30 * MS;
+    fingers(0);
+    check("palm: the flag counts as a touch (held 30 ms after it)", s_swallowing && button_toggled(0));
+    s_now_us += 10 * MS;
+    fingers(0);
+    check("palm: released 40 ms after the flag", !s_swallowing && !s_palm_holding && !button_toggled(0));
+
+    s_test_panel.button_values = 0;
+    fingers(2, 1, 200, 100, 2, 600, 100);
+    check("palm: two contacts are fingers", !s_palm_holding);
+    s_logs[0] = '\0';
+    fingers(3, 1, 200, 100, 2, 600, 100, 3, 600, 400);
+    check("palm: three contacts at once (menuconfig) are a palm",
+          s_palm_holding && button_toggled(0) &&
+              strcmp(s_logs, "I touch: palm (3 contacts, largest 0, GT911 large touch 0): button 1 held\n") == 0);
+    lift_all();
+    check("palm: three contacts released with the lift", !s_palm_holding && !button_toggled(0));
+
+    s_logs[0] = '\0';
+    palm(165, false);
+    check("palm: one contact of 165 is a palm",
+          s_palm_holding && button_toggled(0) &&
+              strcmp(s_logs, "I touch: palm (1 contacts, largest 165, GT911 large touch 0): button 1 held\n") == 0);
+    lift_all();
+    s_test_panel.button_mode[0] = BUTTON_MODE_BISTABLE;
+    s_test_panel.page = 1;
+    lift_all();
+}
+
 // Every TOUCH_POLL_MS: a poll with the time of the clock.
 static void test_task(void)
 {
@@ -368,7 +475,7 @@ static void fingers(int point_count, ...)
 {
     va_list arguments;
     va_start(arguments, point_count);
-    s_next_report.point_count = (uint8_t)point_count;
+    s_next_report = (gt911_report_t){.point_count = (uint8_t)point_count};
     for (int i = 0; i < point_count; i++) {
         s_next_report.point[i].track_id = (uint8_t)va_arg(arguments, int);
         s_next_report.point[i].x = (uint16_t)va_arg(arguments, int);
@@ -489,9 +596,14 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t semaphore)
     return pdTRUE;
 }
 
+// Appended to s_logs; once full, the rest is dropped (each touch logs a line, the tests clear it
+// before they check it).
 void host_log(char level, const char *tag, const char *format, ...)
 {
     size_t used = strlen(s_logs);
+    if (used + 128 > sizeof s_logs) {
+        return;
+    }
     used += (size_t)snprintf(s_logs + used, sizeof s_logs - used, "%c %s: ", level, tag);
     va_list arguments;
     va_start(arguments, format);

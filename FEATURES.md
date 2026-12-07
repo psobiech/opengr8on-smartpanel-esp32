@@ -36,6 +36,11 @@ wynikają ze sprzętu płytki i są opisane niżej. Plan i stan prac: [TODO.md](
   `Left` / `Right` w CLU. Palec, który zrobił gest, puszcza swój przycisk.
 - **GestureDisplayMode**: gest pokazywany na OLED-zie przez 1 s — tekst ikony gestu z CLU albo
   nazwa kierunku.
+- **Dłoń**: przyłożenie dłoni (duży dotyk: flaga GT911, kontakt ≥ `PANEL_PALM_SIZE` albo
+  co najmniej `PANEL_PALM_CONTACTS` kontakty naraz) puszcza
+  naciśnięcia palców i trzyma przycisk 1 aż do zdjęcia dłoni (jak palec na jego polu: krótko —
+  kliknięcie, dłużej — przytrzymanie), na każdej stronie, także przy wygaszonym ekranie; reszta tego
+  dotyku niczego nie naciska.
 - **Czułość dotyku** podniesiona względem fabrycznej (lekkie stuknięcia opuszkiem nie giną);
   ustawiana w menuconfig.
 
@@ -180,6 +185,8 @@ Log ESP-IDF na porcie USB (CH343): `<poziom> (<ms od startu>) <tag>: <treść>`,
 | `PANEL_DISPLAY_BLANK` | wyłączone |
 | `PANEL_DISPLAY_BLANK_AFTER_S` | `10` s |
 | `PANEL_TOUCH_LEVEL` / `PANEL_TOUCH_LEAVE_LEVEL` | `60` / `40` |
+| `PANEL_PALM_SIZE` | `165` |
+| `PANEL_PALM_BY_CONTACTS` / `PANEL_PALM_CONTACTS` | włączone / `3` |
 | `PANEL_TEMPERATURE_OFFSET_DECI` | `-148` (-14,8 °C) |
 
 ### Testy i narzędzia

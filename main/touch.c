@@ -10,7 +10,11 @@
 // A finger is gone after RELEASE_DEBOUNCE_US without it in the reports, or when reports stop for
 // STALE_REPORT_US. Any finger on the glass restarts the display's ProximityTimeout and wakes the
 // display; the touch that wakes a blank display presses nothing (the user could not see what they
-// tapped).
+// tapped). A palm (the GT911's large-touch flag, a contact of CONFIG_PANEL_PALM_SIZE, or PALM_CONTACTS
+// contacts at once) cancels the fingers' presses and holds button 1 (PALM_BUTTON), on any page, the
+// display blank or not, until the touch lifts (as a finger on its field: a quick palm is a click, a
+// long one a hold); the rest of that touch presses nothing. Each touch is logged when it ends (its
+// largest contact, most contacts at once, the large-touch flag), to tune the palm detection.
 #include "touch.h"
 
 #include <stdbool.h>
@@ -35,6 +39,12 @@
 #define SWIPE_ONLY_HEIGHT   (UI_OLED_HEIGHT / 2)
 #define FIELD_SWIPE_ONLY    (-1)
 #define FIELD_NONE          (-2) // a drag, or outside the screen: presses nothing
+#define PALM_BUTTON         0    // button 1
+#ifdef CONFIG_PANEL_PALM_BY_CONTACTS
+#define PALM_CONTACTS CONFIG_PANEL_PALM_CONTACTS
+#else
+#define PALM_CONTACTS (GT911_MAX_POINTS + 1) // never
+#endif
 
 #define TOUCH_TASK_STACK_BYTES 4096
 #define TOUCH_TASK_PRIORITY    5
@@ -62,12 +72,22 @@ static SemaphoreHandle_t s_panel_lock;
 static finger_t s_fingers[GT911_MAX_POINTS];
 static gt911_report_t s_report; // the latest report: the fingers stay until the next one
 static uint64_t s_report_us;
-static bool s_swallowing; // a touch woke the blank display: nothing reaches the fields until it lifts
+static bool s_swallowing; // a touch woke the blank display, or a palm: nothing reaches the fields until it lifts
+static bool s_palm_holding; // this touch's palm holds PALM_BUTTON until it lifts
 static uint64_t s_last_touch_us;
+static struct { // the current touch, for its log line at the end
+    bool active;
+    int largest_size;
+    int most_contacts;
+    bool large_touch;
+} s_touch;
 
 static void touch_task(void *argument);
 static void poll(uint64_t now_us);
-static bool swallow_waking_touch(int point_count, uint64_t now_us);
+static bool swallow_touch(bool touching, bool palm, uint64_t now_us);
+static void hold_for_palm(uint64_t now_us);
+static int largest_size(const gt911_report_t *report);
+static void note_touch(bool touching, uint64_t now_us);
 static void update_fingers(const gt911_point_t *points, int point_count, uint64_t now_us);
 static void track(const gt911_point_t *point, uint64_t now_us);
 static void lift(finger_t *finger, uint64_t now_us);
@@ -116,29 +136,93 @@ static void poll(uint64_t now_us)
         s_report = report;
         s_report_us = now_us;
     }
-    int point_count = now_us - s_report_us < STALE_REPORT_US ? s_report.point_count : 0;
+    bool fresh = now_us - s_report_us < STALE_REPORT_US;
+    int point_count = fresh ? s_report.point_count : 0;
+    bool palm = fresh && (s_report.large_touch || largest_size(&s_report) >= CONFIG_PANEL_PALM_SIZE ||
+                          point_count >= PALM_CONTACTS);
+    bool touching = point_count > 0 || palm;
     xSemaphoreTake(s_panel_lock, portMAX_DELAY);
-    if (!swallow_waking_touch(point_count, now_us)) {
+    if (!swallow_touch(touching, palm, now_us)) {
         update_fingers(s_report.point, point_count, now_us);
     }
     xSemaphoreGive(s_panel_lock);
+    note_touch(touching, now_us);
 }
 
-// Any finger restarts the countdown and wakes the display. Waking a blank display starts the
-// swallowing, which lasts until no finger was seen for RELEASE_DEBOUNCE_US. Panel lock held; true
-// while the touch must not reach the fields.
-static bool swallow_waking_touch(int point_count, uint64_t now_us)
+// Any touch restarts the countdown and wakes the display. Waking a blank display, or a palm,
+// starts the swallowing, which lasts until nothing was seen for RELEASE_DEBOUNCE_US; the first palm
+// in it holds PALM_BUTTON, released with the end of the swallowing. Panel lock held; true while the
+// touch must not reach the fields.
+static bool swallow_touch(bool touching, bool palm, uint64_t now_us)
 {
-    if (point_count > 0) {
+    if (touching) {
         bool blank = ui_model_sleep(s_panel, now_us) == UI_BLANK;
         if (panel_display_touch(s_panel, now_us) && blank) {
+            s_swallowing = true;
+        }
+        if (palm && !s_palm_holding) {
+            hold_for_palm(now_us);
+            s_palm_holding = true;
             s_swallowing = true;
         }
         s_last_touch_us = now_us;
     } else if (s_swallowing && now_us - s_last_touch_us >= RELEASE_DEBOUNCE_US) {
         s_swallowing = false;
+        if (s_palm_holding) {
+            s_palm_holding = false;
+            panel_button_hold(s_panel, PALM_BUTTON, false, now_us);
+            ESP_LOGI(TAG, "palm lifted: button %d released", PALM_BUTTON + 1);
+        }
     }
     return s_swallowing;
+}
+
+// The fingers' presses are cancelled (for the CLU an ordinary release) and the fingers forgotten:
+// they press nothing more, not even on the lift.
+static void hold_for_palm(uint64_t now_us)
+{
+    for (int i = 0; i < GT911_MAX_POINTS; i++) {
+        finger_t *finger = &s_fingers[i];
+        if (finger->used && finger->pressed) {
+            panel_touch_cancel(s_panel, finger->field, now_us);
+        }
+        finger->used = false;
+    }
+    panel_button_hold(s_panel, PALM_BUTTON, true, now_us);
+    ESP_LOGI(TAG, "palm (%d contacts, largest %d, GT911 large touch %d): button %d held", s_report.point_count,
+             largest_size(&s_report), s_report.large_touch, PALM_BUTTON + 1);
+}
+
+static int largest_size(const gt911_report_t *report)
+{
+    int largest = 0;
+    for (int i = 0; i < report->point_count; i++) {
+        if (report->point[i].size > largest) {
+            largest = report->point[i].size;
+        }
+    }
+    return largest;
+}
+
+// A touch lasts until nothing was seen for RELEASE_DEBOUNCE_US (s_last_touch_us, kept by
+// swallow_touch); logged when it ends. Not under the panel lock (the log is slow).
+static void note_touch(bool touching, uint64_t now_us)
+{
+    if (touching) {
+        int size = largest_size(&s_report);
+        s_touch.active = true;
+        s_touch.largest_size = size > s_touch.largest_size ? size : s_touch.largest_size;
+        s_touch.most_contacts =
+            s_report.point_count > s_touch.most_contacts ? s_report.point_count : s_touch.most_contacts;
+        s_touch.large_touch = s_touch.large_touch || s_report.large_touch;
+    } else if (s_touch.active && now_us - s_last_touch_us >= RELEASE_DEBOUNCE_US) {
+        ESP_LOGI(TAG, "touch ended: largest contact %d, %d contacts at most, GT911 large touch %d",
+                 s_touch.largest_size, s_touch.most_contacts, s_touch.large_touch);
+        s_touch.active = false;
+        s_touch.largest_size = 0;
+        s_touch.most_contacts = 0;
+        s_touch.large_touch = false;
+    }
 }
 
 // Panel lock held.

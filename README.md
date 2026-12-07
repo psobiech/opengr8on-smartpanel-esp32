@@ -127,6 +127,8 @@ Do ponownego wygenerowania: `tools/gen_fonts.sh` (wymaga `lv_font_conv`).
 | Display sleep → Blank the display | wyłączone | wyłączenie podświetlenia po przyciemnieniu |
 | Display sleep → Blank after | `10` s | od początku przyciemnienia |
 | Touch → GT911 touch / leave level | `60` / `40` | progi dotyku (niżej = czulej); zapisywane w GT911 tylko przy zmianie |
+| Touch → Palm: contact size | `165` | kontakt co najmniej tak duży (jednostki GT911) to też dłoń (opuszki 19..37, cały kciuk 125..170, dłoń 56..153) |
+| Touch → Palm: several contacts at once / contacts | włączone / `3` | dłoń (flaga dużego dotyku GT911, kontakt ≥ rozmiaru wyżej, a przy włączonej opcji też tyle kontaktów naraz) trzyma przycisk 1 aż do jej zdjęcia; wyłączone: można nacisnąć naraz tyle pól, ile palców. Wykryta dłoń trafia do logu (`touch: palm ...`), a każdy dotyk po zdjęciu z największym kontaktem, liczbą kontaktów i flagą GT911 (`touch: touch ended ...`) |
 | Temperature → Offset | `-148` (×0,1 °C) | korekta wewnętrznego czujnika ESP32-S3 |
 
 Wewnętrzny czujnik temperatury mierzy układ, nie pokój. Korektę najlepiej ustalić z termometrem
@@ -225,7 +227,7 @@ Test sprawdza na hoście:
   układ, poświata i jej wygasanie, ikony, przerysowywanie tylko zmienionych obszarów, przyciemnienie,
   wygaszenie, przesuwanie obrazu, glify fontu dla wszystkich znaków etykiet,
 - dotyk (`test_gt911`, `test_touch`): progi GT911, tapnięcie, przytrzymanie, przeciągnięcie, gesty,
-  kilka palców, środek OLED tylko dla gestów, połykanie budzącego dotyku,
+  kilka palców, środek OLED tylko dla gestów, połykanie budzącego dotyku, dłoń (przycisk 1),
 - temperaturę (`test_temperature`) i raport przestojów (`test_loop_stats`).
 
 ## Licencje

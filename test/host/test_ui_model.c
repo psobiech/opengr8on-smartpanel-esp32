@@ -92,8 +92,8 @@ static void test_slots(panel_t *panel)
     panel->led[13] = LEDS_OFF;
 }
 
-// Full while held; after the release down in UI_GLOW_STEP steps to 0 at UI_GLOW_FADE_US. A tap that
-// no model saw held still fades from its release time.
+// Full while held (by a field or the board); after the release down in UI_GLOW_STEP steps to 0 at
+// UI_GLOW_FADE_US. A tap that no model saw held still fades from its release time.
 static void test_press_glow(panel_t *panel)
 {
     static ui_model_t model;
@@ -131,6 +131,15 @@ static void test_press_glow(panel_t *panel)
         last_glow = model.slot[1].glow;
     }
     check("glow: 8 steps down from full (a redraw each, not each refresh)", steps_seen == 8);
+
+    uint64_t held_us = NOW_US + 10000000;
+    panel_button_hold(panel, 1, true, held_us);
+    ui_model_take(&model, panel, held_us + 2000000);
+    check("glow: full while the board holds the field's button (a palm)",
+          model.slot[1].glow == UI_GLOW_FULL && model.slot[0].glow == 0);
+    panel_button_hold(panel, 1, false, held_us + 2000000);
+    ui_model_take(&model, panel, held_us + 2000000);
+    check("glow: fades from the board's release", model.slot[1].glow == UI_GLOW_FULL / UI_GLOW_STEP * UI_GLOW_STEP);
 }
 
 static void test_led_phases(panel_t *panel)
