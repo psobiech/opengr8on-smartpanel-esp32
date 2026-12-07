@@ -1,11 +1,12 @@
 // Grenton SMART_PANEL_FM_4 emulator on the Waveshare ESP32-S3-Touch-LCD-4.3 (800x480 RGB LCD, GT911
-// touch, RS485 on UART1 GPIO15/16 with an auto-direction SP3485 transceiver).
+// touch, RS485 on UART1 TX GPIO16 / RX GPIO15 with an auto-direction SP3485 transceiver).
 //
 // The TFBUS module logic is components/panel_core (from the RP2350 panel). This file is the board
-// glue; so far the panel runs headless (TODO.md step 1):
+// glue:
 //   panel_bus.c -> RS485 RX, panel_tick(), replies after the bus turnaround
 //   ch422g.c    -> IO expander on the I2C bus: touch / LCD reset, backlight, SD CS
 //   display.c   -> RGB LCD and LVGL (core 1)
+//   ui.c        -> the screen: status bar and button fields from the panel state (ui_model.c)
 #include <stddef.h>
 #include <stdint.h>
 
@@ -20,6 +21,7 @@
 #include "panel_bus.h"
 #include "panel_core.h"
 #include "sdkconfig.h"
+#include "ui.h"
 
 // Derived serial numbers: 0x0f05e000..0x0f05efff, away from the range real panels were seen in
 // (0x0f057bxx) and from the RP2350 panels (0x0f05f000..0x0f05ffff), so an ESP32 and an RP2350 panel
@@ -60,6 +62,10 @@ void app_main(void)
     // failure is logged, not fatal: the TFBUS module keeps working headless.
     if (board_io_start() == ESP_OK) {
         esp_err_t result = display_start();
+        if (result == ESP_OK) {
+            ui_start(&s_panel, panel_lock);
+            result = display_backlight(true); // after the UI: LVGL's empty white screen never shows
+        }
         if (result != ESP_OK) {
             ESP_LOGE(TAG, "display: %s", esp_err_to_name(result));
         }

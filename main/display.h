@@ -2,11 +2,17 @@
 // (esp_lvgl_port, its task on core 1). Needs the CH422G (LCD reset, backlight): after ch422g_init().
 #pragma once
 
+#include <stdbool.h>
+
 #include "esp_err.h"
 
 #define DISPLAY_H_RES 800
 #define DISPLAY_V_RES 480
 
-// Reset the LCD, start the RGB scan-out and LVGL, then the backlight. On an error the backlight
-// stays off and the panel runs headless.
+// Reset the LCD, start the RGB scan-out and LVGL. The backlight stays off: display_backlight() once
+// the screen has content (else LVGL's empty white screen shows first). On an error the panel runs
+// headless.
 esp_err_t display_start(void);
+
+// Backlight on / off (CH422G line: no dimming).
+esp_err_t display_backlight(bool on);

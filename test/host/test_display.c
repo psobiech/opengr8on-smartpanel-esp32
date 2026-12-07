@@ -1,6 +1,6 @@
 // Host tests for the display start-up (main/display.c, included): LCD reset through the CH422G,
-// RGB panel configuration, LVGL port on core 1 with tear-free double buffering, backlight last; an
-// error at any step stops there with the backlight off.
+// RGB panel configuration, LVGL port on core 1 with tear-free double buffering, backlight left off
+// (main.c turns it on after the UI); an error at any step stops there. The backlight switch.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +22,7 @@ static lvgl_port_display_rgb_cfg_t s_rgb_config;
 
 static void test_start(void);
 static void test_errors_stop_start_up(void);
+static void test_backlight(void);
 static esp_err_t record(const char *call);
 static void check(const char *name, int condition);
 
@@ -29,6 +30,7 @@ int main(void)
 {
     test_start();
     test_errors_stop_start_up();
+    test_backlight();
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
@@ -40,9 +42,9 @@ static void test_start(void)
     s_call_count = 0;
     s_fail_at = 0;
     check("start: ok", display_start() == ESP_OK);
-    check("start: LCD reset pulse, panel, LVGL, then the backlight",
+    check("start: LCD reset pulse, panel, LVGL; backlight untouched",
           strcmp(s_calls, "exio 08=0; delay 10; exio 08=1; delay 50; rgb panel; panel reset; panel init; "
-                          "lvgl init; lvgl display; exio 04=1; ") == 0);
+                          "lvgl init; lvgl display; ") == 0);
 
     const esp_lcd_rgb_timing_t *timing = &s_panel_config.timings;
     check("panel: 800x480 at 16 MHz, data on the falling PCLK edge",
@@ -73,8 +75,8 @@ static void test_start(void)
     check("LVGL: bounce-buffer mode, no tearing", s_rgb_config.flags.bb_mode && s_rgb_config.flags.avoid_tearing);
 }
 
-// Each failing call in turn: the start-up stops there and the backlight stays off. A failed reset
-// release (call 3) still waits the settle time. The delays (calls 2 and 4) cannot fail.
+// Each failing call in turn: the start-up stops there. A failed reset release (call 3) still waits
+// the settle time. The delays (calls 2 and 4) cannot fail.
 static void test_errors_stop_start_up(void)
 {
     static const struct {
@@ -88,8 +90,6 @@ static void test_errors_stop_start_up(void)
         {7, "exio 08=0; delay 10; exio 08=1; delay 50; rgb panel; panel reset; panel init; "},
         {8, "exio 08=0; delay 10; exio 08=1; delay 50; rgb panel; panel reset; panel init; lvgl init; "},
         {9, "exio 08=0; delay 10; exio 08=1; delay 50; rgb panel; panel reset; panel init; lvgl init; lvgl display; "},
-        {10, "exio 08=0; delay 10; exio 08=1; delay 50; rgb panel; panel reset; panel init; lvgl init; lvgl display; "
-             "exio 04=1; "},
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         s_calls[0] = '\0';
@@ -100,6 +100,19 @@ static void test_errors_stop_start_up(void)
         snprintf(name, sizeof name, "error at call %d: returned, nothing after it", cases[i].call);
         check(name, result != ESP_OK && strcmp(s_calls, cases[i].calls) == 0);
     }
+    s_fail_at = 0;
+}
+
+// EXIO2 only; the expander's error is returned.
+static void test_backlight(void)
+{
+    s_calls[0] = '\0';
+    s_call_count = 0;
+    s_fail_at = 0;
+    check("backlight: on, then off", display_backlight(true) == ESP_OK && display_backlight(false) == ESP_OK &&
+                                         strcmp(s_calls, "exio 04=1; exio 04=0; ") == 0);
+    s_fail_at = s_call_count + 1;
+    check("backlight: expander error returned", display_backlight(true) == ESP_FAIL);
     s_fail_at = 0;
 }
 

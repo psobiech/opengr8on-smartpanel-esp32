@@ -1,5 +1,6 @@
-// TFBUS link of the panel: RS485 on UART1 (TX GPIO15, RX GPIO16, 115200 8N1) through the board's
-// auto-direction SP3485, which drives the bus while TX is low.
+// TFBUS link of the panel: RS485 on UART1 (TX GPIO16, RX GPIO15, 115200 8N1) through the board's
+// auto-direction SP3485, which drives the bus while TX is low (TX low: transistor S1 off, DE pulled
+// high, DI tied to GND: the bus held at 0).
 #pragma once
 
 #include "freertos/FreeRTOS.h"

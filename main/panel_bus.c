@@ -19,8 +19,11 @@
 #include "sdkconfig.h"
 
 #define RS485_UART              UART_NUM_1
-#define RS485_TX_GPIO           GPIO_NUM_15 // same pin in bootloader_components/rs485_idle
-#define RS485_RX_GPIO           GPIO_NUM_16
+// Waveshare names the nets from the transceiver's side (schematic, SP3485 U7): "RS485_RXD" (IO16)
+// drives DE/RE through transistor S1 (DI is tied to GND) and is our TX; "RS485_TXD" (IO15) comes
+// from RO through R64 and is our RX.
+#define RS485_TX_GPIO           GPIO_NUM_16 // same pin in bootloader_components/rs485_idle
+#define RS485_RX_GPIO           GPIO_NUM_15
 #define RS485_BAUD              115200
 #define RX_BUFFER_BYTES         512 // driver ring buffer (must exceed the 128-byte hardware FIFO)
 #define RX_TIMEOUT_SYMBOLS      3   // RX event after ~3 byte times of silence: a frame end (~260 us)
@@ -48,9 +51,13 @@ static QueueHandle_t s_uart_events;
 static uint8_t s_tx_queue[64];
 static size_t s_tx_queue_length;
 
-// Diagnostics, printed every STATS_INTERVAL_US while bytes arrive
+// Diagnostics, printed every STATS_INTERVAL_US while bytes arrive or the RX line is seen low
 static uint32_t s_rx_bytes, s_rx_errors, s_tx_frames, s_tx_dropped;
 static uint8_t s_rx_last[8];
+// RX line level read once per task turn, beside the UART: low samples without UART bytes mean the
+// signal reaches the pin but not the UART; none while the CLU sends mean no signal at the pin (wiring,
+// A/B, transceiver). Idle is high; always low: A/B swapped or the bus not biased.
+static uint32_t s_rx_line_samples, s_rx_line_low;
 
 static void bus_task(void *argument);
 static void handle_uart_event(const uart_event_t *uart_event, int64_t now_us);
@@ -106,6 +113,8 @@ static void bus_task(void *argument)
         bool has_event = xQueueReceive(s_uart_events, &uart_event, 1) == pdTRUE; // one tick
         int64_t now_us = esp_timer_get_time();
         uint8_t reply[sizeof s_tx_queue];
+        s_rx_line_samples++;
+        s_rx_line_low += gpio_get_level(RS485_RX_GPIO) == 0;
 
         xSemaphoreTake(s_panel_lock, portMAX_DELAY);
         if (has_event) {
@@ -185,25 +194,29 @@ static void send_reply(const uint8_t *reply, size_t reply_length, int64_t reques
     uart_write_bytes(RS485_UART, reply, reply_length);
 }
 
-// Only while new bytes arrived. The panel counters read here are written by this task only.
+// Only while new bytes arrived or the RX line was seen low. The panel counters read here are written
+// by this task only.
 static void print_stats(void)
 {
     static uint32_t reported_rx_bytes = UINT32_MAX;
-    if (s_rx_bytes == reported_rx_bytes) {
+    static uint32_t reported_rx_line_low = UINT32_MAX;
+    if (s_rx_bytes == reported_rx_bytes && s_rx_line_low == reported_rx_line_low) {
         return;
     }
     reported_rx_bytes = s_rx_bytes;
+    reported_rx_line_low = s_rx_line_low;
     uint8_t last_rx[sizeof s_rx_last];
     for (size_t i = 0; i < sizeof last_rx; i++) {
         last_rx[i] = s_rx_last[(s_rx_bytes + i) % sizeof s_rx_last];
     }
     ESP_LOGI(TAG,
              "rx %lu bytes (%lu errors), frames ok %lu bad %lu, polls %lu, tx %lu (dropped %lu), addr %u, "
-             "last rx %02x %02x %02x %02x %02x %02x %02x %02x",
+             "last rx %02x %02x %02x %02x %02x %02x %02x %02x, rx line low %lu of %lu samples",
              (unsigned long)s_rx_bytes, (unsigned long)s_rx_errors, (unsigned long)s_panel->frames_rx,
              (unsigned long)s_panel->frames_bad, (unsigned long)s_panel->polls, (unsigned long)s_tx_frames,
              (unsigned long)s_tx_dropped, s_panel->address, last_rx[0], last_rx[1], last_rx[2], last_rx[3],
-             last_rx[4], last_rx[5], last_rx[6], last_rx[7]);
+             last_rx[4], last_rx[5], last_rx[6], last_rx[7], (unsigned long)s_rx_line_low,
+             (unsigned long)s_rx_line_samples);
 }
 
 // Core transmit callback: called from panel_rx() / panel_tick(), panel lock held.

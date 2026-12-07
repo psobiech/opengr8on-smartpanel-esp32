@@ -1,4 +1,4 @@
-// Host test for the bootloader hook (bootloader_components/rs485_idle, included): RS485 TX (GPIO15)
+// Host test for the bootloader hook (bootloader_components/rs485_idle, included): RS485 TX (GPIO16)
 // driven high, with the level set before the pin becomes a GPIO output so it never drives low.
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,8 +17,8 @@ int main(void)
     check("hooks include: no register access", s_calls[0] == '\0');
 
     bootloader_before_init();
-    check("before init: GPIO15 output level set, then pad to GPIO, then GPIO output signal enabled",
-          strcmp(s_calls, "write 0x60004008=0x00008000; pad 15; out 15 signal 256 inv 0 oen_inv 0; ") == 0);
+    check("before init: GPIO16 output level set, then pad to GPIO, then GPIO output signal enabled",
+          strcmp(s_calls, "write 0x60004008=0x00010000; pad 16; out 16 signal 256 inv 0 oen_inv 0; ") == 0);
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

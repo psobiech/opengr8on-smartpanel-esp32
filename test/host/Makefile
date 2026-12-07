@@ -2,6 +2,8 @@ CORE  := ../../components/panel_core
 MAIN  := ../../main
 BOOT  := ../../bootloader_components/rs485_idle
 PROTO := ../../external/clu-esp32/components/clu_proto
+# LVGL as idf.py downloads it (the version pinned in dependencies.lock); LVGL=<dir> for another copy.
+LVGL  ?= ../../managed_components/lvgl__lvgl
 # Everything built (test binaries, gcov data, coverage reports) goes here.
 OUT := out
 $(shell mkdir -p $(OUT))
@@ -16,11 +18,16 @@ OPT := $(if $(COV),-O0,-O1)
 CFLAGS := -std=gnu11 -Wall -Wextra -Werror $(OPT) -g -fsanitize=address,undefined -fno-sanitize-recover=all $(COV)
 # Firmware sources compile against the ESP-IDF stand-ins in stubs/ (declarations only: each test
 # defines the fakes it needs).
-FW_INC := -Istubs -I$(CORE) -I$(MAIN)
-STUBS := $(wildcard stubs/*.h stubs/*/*.h)
+FW_INC := -Istubs -I$(CORE) -I$(MAIN) -I. -I$(LVGL)
+STUBS := $(wildcard stubs/*.h stubs/*/*.h) lv_conf.h
 HDRS := $(wildcard $(CORE)/*.h $(MAIN)/*.h)
 
-TESTS := $(addprefix $(OUT)/,test_panel test_bus test_main test_ch422g test_display test_ui_model test_rs485_idle)
+# The real LVGL with lv_conf.h, as a library: third-party, so neither sanitized nor instrumented,
+# warnings off. Built once per `make clean` (make -j helps).
+LVGL_OBJS := $(patsubst $(LVGL)/src/%.c,$(OUT)/lvgl/%.o,$(shell find $(LVGL)/src -name '*.c' 2>/dev/null))
+LVGL_CFLAGS := -std=gnu11 -O1 -g -w -I. -I$(LVGL)
+
+TESTS := $(addprefix $(OUT)/,test_panel test_bus test_main test_ch422g test_display test_ui_model test_ui test_rs485_idle)
 
 # The CLU-side parser (clu_proto, from the clu-esp32 submodule) checks every frame the panel sends.
 $(OUT)/test_panel: test_panel.c $(CORE)/panel_core.c $(PROTO)/tfbus_frame.c $(HDRS)
@@ -36,11 +43,26 @@ $(OUT)/test_main: test_main.c $(MAIN)/main.c $(CORE)/panel_core.c $(STUBS) $(HDR
 $(OUT)/test_ch422g: test_ch422g.c $(MAIN)/ch422g.c $(STUBS) $(HDRS)
 	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_ch422g.c
 
-$(OUT)/test_display: test_display.c $(MAIN)/display.c $(STUBS) $(HDRS)
+$(OUT)/test_display: test_display.c $(MAIN)/display.c $(STUBS) $(HDRS) $(LVGL)/lvgl.h
 	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_display.c
 
 $(OUT)/test_ui_model: test_ui_model.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS)
 	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_ui_model.c $(CORE)/panel_core.c
+
+# The screen rendered by the real LVGL, from the real UI model and panel core.
+$(OUT)/test_ui: test_ui.c $(MAIN)/ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS) $(OUT)/liblvgl.a
+	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(OUT)/liblvgl.a
+
+$(OUT)/liblvgl.a: $(LVGL)/lvgl.h $(LVGL_OBJS)
+	$(AR) rcs $@ $(LVGL_OBJS)
+
+$(OUT)/lvgl/%.o: $(LVGL)/src/%.c lv_conf.h | $(LVGL)/lvgl.h
+	@mkdir -p $(dir $@)
+	@$(CC) $(LVGL_CFLAGS) -c -o $@ $<
+
+$(LVGL)/lvgl.h:
+	@echo "LVGL not found in $(LVGL): run idf.py reconfigure (managed_components/) or make LVGL=<LVGL checkout>" >&2
+	@exit 1
 
 $(OUT)/test_rs485_idle: test_rs485_idle.c $(BOOT)/rs485_idle.c $(STUBS)
 	$(CC) $(CFLAGS) -Istubs -o $@ test_rs485_idle.c
@@ -55,6 +77,7 @@ test: $(TESTS)
 	$(OUT)/test_ch422g
 	$(OUT)/test_display
 	$(OUT)/test_ui_model
+	$(OUT)/test_ui
 	$(OUT)/test_rs485_idle
 
 clean:

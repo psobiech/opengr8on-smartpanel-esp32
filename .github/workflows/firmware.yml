@@ -76,12 +76,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc libc6-dev make python3
 
+      # LVGL for the UI tests (test/host/test_ui.c), at the version dependencies.lock pins: the registry's
+      # 9.6.0~1 is LVGL's v9.6.0 tag. Locally idf.py puts it in managed_components/.
+      - name: LVGL
+        run: |
+          set -euo pipefail
+          version=$(awk '/^  lvgl\/lvgl:/ {found = 1} found && /^    version:/ {print $2; exit}' dependencies.lock)
+          git clone --quiet --depth 1 --branch "v${version%%~*}" https://github.com/lvgl/lvgl.git \
+            managed_components/lvgl__lvgl
+
       # ASan's shadow memory does not fit with the runners' default 32-bit mmap randomisation.
       - name: Allow AddressSanitizer
         run: sudo sysctl -w vm.mmap_rnd_bits=28
 
       - name: Tests with coverage
-        run: make -C test/host coverage FAIL_UNDER="$COVERAGE_MIN"
+        run: make -C test/host -j"$(nproc)" coverage FAIL_UNDER="$COVERAGE_MIN"
 
       - name: Coverage summary
         if: always()

@@ -48,7 +48,7 @@ backlight PWM.
 
 ## Steps
 
-### 1. Headless TFBUS module — done
+### 1. Headless TFBUS module — done (reset check on a scope open)
 
 A panel the CLU can discover, address and poll, without display or touch: the base everything else
 is tested on.
@@ -69,27 +69,40 @@ is tested on.
   every 5 s (`I (…) rs485: …`). Own echo (if the transceiver echoes) is ignored by the core
   (destination 0x00).
 - [x] `main/main.c`: SN, `OM.LUA` line on the console, core log → `ESP_LOG` (tag `tfbus`)
-- [x] build, flash, check on the ESP32 CLU and a real CLU: DISCOVER, ADDR_ASSIGN, polls, button-less
-  status replies; no lost address on other modules during a panel reset (TX low time on a scope /
-  logic analyser)
+- [x] check on the CLU: DISCOVER, ADDR_ASSIGN, polls, button-less status replies. 2026-12-07:
+  addressed (10), ~65 polls/s, 0 UART errors, 0 bad frames over 100 s. Before that the CLU never
+  found the panel (`rx 0 bytes`, the RX line never low): TX and RX were swapped. The Waveshare
+  docs / schematic name the nets from the SP3485's side: "RS485_TXD" (IO15) is RO (our RX),
+  "RS485_RXD" (IO16) drives DE/RE through transistor S1 with DI tied to GND (our TX). Fixed: TX GPIO16, RX GPIO15, the bootloader hook holds GPIO16 high (before: GPIO16
+  floated, S1 off, DE high: the panel held the bus at 0).
+- [ ] no lost address on other modules during a panel reset (TX low time on a scope / logic
+  analyser)
 
 ### 2. Display and UI — in progress
 
-Status: CH422G, RGB panel / LVGL bring-up and the UI model written; host tests and `idf.py build`
-pass (`dependencies.lock` pins LVGL / esp_lvgl_port); not yet checked on the board.
+Status: CH422G, RGB panel / LVGL bring-up, the UI model and the first UI slice (status bar, fields
+with label / LED / press highlight) written. On the board (2026-12-07, before the UI): no errors in
+the log, backlight on, white screen = LVGL's empty default screen (proves nothing about the
+scan-out); the UI slice is the check.
 
 - [x] RGB panel (`main/display.c`, `esp_lcd_new_rgb_panel`), two framebuffers in PSRAM, bounce buffer
-  in internal RAM, `esp_lvgl_port` with tearing avoidance (LVGL task on core 1), backlight after the
-  first frames; `test_display.c`. Managed components: `main/idf_component.yml`. Timing from the
+  in internal RAM, `esp_lvgl_port` with tearing avoidance (LVGL task on core 1); backlight
+  (`display_backlight()`) turned on by `main.c` after the UI is built; `test_display.c`. Managed components: `main/idf_component.yml`. Timing from the
   Waveshare demo (PCLK 16 MHz, HSYNC/VSYNC pulse 4, porches 8/8, `pclk_active_neg`) — verify.
-- [ ] check on the board (after `rm sdkconfig`: the LCD options in `sdkconfig.defaults` apply):
-  backlight on with the LVGL default screen, steady (no shift / flicker / wrong colours), no
+- [ ] check on the board (after `rm sdkconfig`: the LCD and font options in `sdkconfig.defaults`
+  apply): dark screen with the status bar and 4 grey fields (no white flash at boot), steady (no
+  shift / flicker), colours right (green "Online" / LEDs green, not blue or red: B/R data lines), no
   `E main: board IO` / `E main: display` in the log, the CLU still polls the panel; CH422G mode
   write before the levels works (touch / LCD out of reset).
 - [x] UI model (`main/ui_model.c`, `test_ui_model.c`): the panel state the screen shows, taken under the
   panel lock; labels as UTF-8 for the LVGL font.
-- [ ] UI (`main/ui.c`, LVGL) drawing the model; host test with LVGL compiled from
-  `managed_components/` (not counted in the coverage).
+- [x] UI, first slice (`main/ui.c`, `test_ui.c`): status bar (CLU link waiting / addressed / online,
+  SN or address, temperature), 4 fields (label, LED green / red, location LED, press highlight);
+  redrawn from the model every 40 ms when it changed (LVGL timer, panel lock inside the LVGL lock).
+  Host test renders with the real LVGL (`managed_components/`, `test/host/lv_conf.h`, not counted
+  in the coverage) and checks pixels. Fonts: Montserrat 20 / 28 (ASCII + `°` only).
+- [ ] UI: OLED canvas, page dots, icons; a font with Latin-1 and the Polish letters (the built-in
+  Montserrat has none: `ł` etc. show as missing glyphs).
 - [x] `CH422G` driver (`main/ch422g.c` over `i2c_master`, `test_ch422g.c`): backlight, LCD reset,
   touch reset, SD CS; at boot touch / LCD out of reset, backlight off, SD CS low; an I2C error is
   logged, the TFBUS module keeps running. Why not `esp_io_expander_ch422g`: two I2C writes do not

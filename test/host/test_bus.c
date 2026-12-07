@@ -56,6 +56,7 @@ static int s_write_lock_depth;
 
 // ---- fake GPIO -------------------------------------------------------------------------------
 static char s_gpio_calls[256];
+static int s_rx_line_level = 1; // GPIO15 as gpio_get_level() reads it: idle high
 
 // ---- script ----------------------------------------------------------------------------------
 static const script_entry_t *s_script;
@@ -109,7 +110,7 @@ static void test_hold_idle(void)
 {
     panel_bus_hold_idle();
     check("hold idle: TX level high before the pin becomes an output",
-          strcmp(s_gpio_calls, "level 15=1; config mask=0x8000 mode=output; ") == 0);
+          strcmp(s_gpio_calls, "level 16=1; config mask=0x10000 mode=output; ") == 0);
 }
 
 static void test_start(panel_t *panel)
@@ -123,8 +124,8 @@ static void test_start(panel_t *panel)
           s_uart_config.baud_rate == 115200 && s_uart_config.data_bits == UART_DATA_8_BITS &&
               s_uart_config.parity == UART_PARITY_DISABLE && s_uart_config.stop_bits == UART_STOP_BITS_1 &&
               s_uart_config.flow_ctrl == UART_HW_FLOWCTRL_DISABLE);
-    check("start: TX 15, RX 16, no RTS / CTS (auto-direction transceiver)",
-          s_pin_tx == 15 && s_pin_rx == 16 && s_pin_rts == UART_PIN_NO_CHANGE && s_pin_cts == UART_PIN_NO_CHANGE);
+    check("start: TX 16, RX 15 (schematic nets RS485_RXD / RS485_TXD), no RTS / CTS (auto-direction transceiver)",
+          s_pin_tx == 16 && s_pin_rx == 15 && s_pin_rts == UART_PIN_NO_CHANGE && s_pin_cts == UART_PIN_NO_CHANGE);
     check("start: RX event after 3 symbols of silence", s_rx_timeout_symbols == 3);
     check("start: bus task 'tfbus' on core 0, below the top priority",
           s_created_task == bus_task && strcmp(s_created_task_name, "tfbus") == 0 && s_created_task_core == 0 &&
@@ -259,12 +260,15 @@ static void test_tx_queue_full(void)
     s_tx_dropped = 0;
 }
 
-// Every STATS_INTERVAL_US, only while bytes arrive; the last 8 bytes oldest first.
+// Every STATS_INTERVAL_US, only while bytes arrive or the RX line was low; the last 8 bytes oldest
+// first; the RX line sampled once per task turn.
 static void test_stats(panel_t *panel)
 {
     reset_uart();
     s_rx_bytes = 0;
     s_rx_errors = 1;
+    s_rx_line_samples = 0;
+    s_rx_line_low = 0;
     memset(s_rx_last, 0, sizeof s_rx_last);
     const script_entry_t script[] = {
         {.is_event = true, .type = UART_DATA, .hex = "aaff2a7f"},
@@ -275,10 +279,13 @@ static void test_stats(panel_t *panel)
     char expected[256];
     snprintf(expected, sizeof expected,
              "I rs485: rx 4 bytes (1 errors), frames ok %lu bad %lu, polls %lu, tx %lu (dropped 0), addr 0, "
-             "last rx 00 00 00 00 aa ff 2a 7f",
+             "last rx 00 00 00 00 aa ff 2a 7f, rx line low 0 of ",
              (unsigned long)panel->frames_rx, (unsigned long)panel->frames_bad, (unsigned long)panel->polls,
              (unsigned long)s_tx_frames);
-    check("stats: one line after 5 s", s_logs - logs_before == 1 && strcmp(s_last_log, expected) == 0);
+    // The sample count depends on the turn the 5 s fall in: checked exactly below
+    check("stats: one line after 5 s",
+          s_logs - logs_before == 1 && strncmp(s_last_log, expected, strlen(expected)) == 0 &&
+              strstr(s_last_log, " samples") != NULL);
 
     logs_before = s_logs;
     print_stats();
@@ -292,6 +299,22 @@ static void test_stats(panel_t *panel)
     check("stats: the ring holds the last 8 bytes, oldest first",
           s_logs == logs_before + 1 && strstr(s_last_log, "rx 14 bytes") &&
               strstr(s_last_log, "last rx 03 04 05 06 07 08 09 0a"));
+
+    // No UART bytes, but the line low on 3 turns: the signal is at the pin, the UART misses it.
+    reset_uart();
+    s_rx_line_samples = 0;
+    s_rx_line_level = 0;
+    const script_entry_t low_line[] = {{.silent_ticks = 3}};
+    run_bus(low_line, 1);
+    s_rx_line_level = 1;
+    check("stats: the RX line sampled once per task turn", s_rx_line_samples == 3 && s_rx_line_low == 3);
+    logs_before = s_logs;
+    print_stats();
+    check("stats: printed when only the RX line was low",
+          s_logs == logs_before + 1 && strstr(s_last_log, "rx 14 bytes") &&
+              strstr(s_last_log, "rx line low 3 of 3 samples"));
+    print_stats();
+    check("stats: then nothing while the line stays high", s_logs == logs_before + 1);
 }
 
 // Without the bus task the panel is deaf: logged, then abort() (a reboot on the target). Only
@@ -449,6 +472,12 @@ esp_err_t gpio_set_level(gpio_num_t gpio_num, uint32_t level)
     snprintf(s_gpio_calls + strlen(s_gpio_calls), sizeof s_gpio_calls - strlen(s_gpio_calls), "level %d=%lu; ",
              gpio_num, (unsigned long)level);
     return ESP_OK;
+}
+
+// The RX pin only: another pin reads high, so a wrong pin never counts as a low line.
+int gpio_get_level(gpio_num_t gpio_num)
+{
+    return gpio_num == GPIO_NUM_15 ? s_rx_line_level : 1;
 }
 
 esp_err_t gpio_config(const gpio_config_t *gpio_configuration)

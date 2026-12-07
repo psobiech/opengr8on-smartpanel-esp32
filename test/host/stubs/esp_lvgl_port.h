@@ -1,14 +1,12 @@
-// Host stub: the esp_lvgl_port (v2) calls of main/display.c, the fields it sets; the test defines
-// the calls. LVGL itself is opaque here.
+// Host stub: the esp_lvgl_port (v2) calls of main/display.c and main/ui.c, the fields they set; the
+// test defines the calls. LVGL is the real one (managed_components/, test/host/lv_conf.h).
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
 #include "esp_lcd_types.h"
-
-typedef struct lv_display lv_display_t;
-typedef enum { LV_COLOR_FORMAT_RGB565 = 0x12 } lv_color_format_t;
+#include "lvgl.h"
 
 typedef struct {
     int task_priority;
@@ -52,3 +50,7 @@ typedef struct {
 esp_err_t lvgl_port_init(const lvgl_port_cfg_t *cfg);
 lv_display_t *lvgl_port_add_disp_rgb(const lvgl_port_display_cfg_t *disp_cfg,
                                      const lvgl_port_display_rgb_cfg_t *rgb_cfg);
+
+// Recursive LVGL mutex (the LVGL task holds it while it runs LVGL); timeout 0 = wait forever.
+bool lvgl_port_lock(uint32_t timeout_ms);
+void lvgl_port_unlock(void);

@@ -42,10 +42,12 @@ esp_err_t display_start(void)
     if (result == ESP_OK) {
         result = start_lvgl(panel);
     }
-    if (result == ESP_OK) {
-        result = ch422g_set(CH422G_EXIO_BACKLIGHT, true); // only once frames are scanned out
-    }
     return result;
+}
+
+esp_err_t display_backlight(bool on)
+{
+    return ch422g_set(CH422G_EXIO_BACKLIGHT, on);
 }
 
 static esp_err_t reset_lcd(void)

@@ -13,7 +13,7 @@
 #include "soc/gpio_sig_map.h"
 #include "soc/soc.h"
 
-#define RS485_TX_GPIO 15 // same pin as RS485_TX_GPIO in main/panel_bus.c
+#define RS485_TX_GPIO 16 // same pin as RS485_TX_GPIO in main/panel_bus.c (net "RS485_RXD" on the schematic)
 
 // Referenced by the bootloader link (-u bootloader_hooks_include): pulls this file in.
 void bootloader_hooks_include(void)
