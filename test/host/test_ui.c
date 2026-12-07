@@ -3,8 +3,9 @@
 // under the panel lock, a dark screen (not LVGL's empty white one), the layout (quadrant fields, OLED
 // in the middle, page dots above it, status bar below it), the status bar (link dot, address or SN,
 // temperature), the fields (label and LED in the outer corner, location LED, press highlight), the
-// OLED dot matrix, the page dots, redraw only on a change, the refresh timer period. The LVGL port
-// and the locks are faked.
+// OLED dot matrix, the page dots, redraw only on a change, the refresh timer period, display sleep
+// (dim layer, backlight, pixel shift). The LVGL port, the locks and the backlight are faked.
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,8 @@ static char s_calls[512];
 static bool s_panel_locked;
 static int64_t s_now_us = NOW_US;
 static panel_t s_test_panel;
+static esp_err_t s_backlight_result = ESP_OK;
+static char s_logs[256];
 
 static void test_start(void);
 static void test_refresh_timer(void);
@@ -34,6 +37,7 @@ static void test_oled(void);
 static void test_pages(void);
 static void test_redraw_only_on_change(void);
 static void test_fonts_cover_labels(void);
+static void test_sleep(void);
 static void render(void);
 static uint16_t field_pixel(int slot);
 static uint16_t center_pixel(const lv_obj_t *object);
@@ -66,6 +70,7 @@ int main(void)
     test_pages();
     test_redraw_only_on_change();
     test_fonts_cover_labels();
+    test_sleep();
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
@@ -77,7 +82,7 @@ static void test_start(void)
     s_calls[0] = '\0';
     ui_start(&s_test_panel, FAKE_LOCK);
     check("start: built under the LVGL lock, the panel read under the panel lock",
-          strcmp(s_calls, "lvgl lock 0; panel lock; time; panel unlock; lvgl unlock; ") == 0);
+          strcmp(s_calls, "lvgl lock 0; panel lock; time; panel unlock; backlight 1; lvgl unlock; ") == 0);
 
     render();
     check("start: dark screen between the fields, not white",
@@ -314,6 +319,50 @@ static void test_fonts_cover_labels(void)
     check("fonts: every character the model keeps has a glyph in both UI fonts", missing == 0);
 }
 
+// Dimmed: the dark layer, backlight on, the screen shifted; blank: backlight off (written once);
+// awake: layer gone, backlight on, the shift kept. A backlight error is logged.
+static void test_sleep(void)
+{
+    render();
+    uint16_t awake_pixel = pixel_at(SCREEN_WIDTH / 2, 4);
+    s_test_panel.display_on = false;
+    s_test_panel.display_off_us = NOW_US - 1000000;
+    s_calls[0] = '\0';
+    refresh();
+    render();
+    check("dim: the dark layer over the screen, the backlight left on",
+          !lv_obj_is_hidden(s_ui.dim) && strstr(s_calls, "backlight") == NULL &&
+              pixel_at(SCREEN_WIDTH / 2, 4) != awake_pixel && pixel_at(SCREEN_WIDTH / 2, 4) != rgb565(COLOR_DIM));
+    check("dim: the whole screen shifted by the first pixel-shift step",
+          coords_are(s_ui.field[0].background, 6, 6, 393, 233) && coords_are(s_ui.oled, 206, 142, 589, 333));
+
+    s_test_panel.display_off_us = NOW_US - UI_BLANK_AFTER_US;
+    s_calls[0] = '\0';
+    refresh();
+    check("blank: backlight off", strstr(s_calls, "backlight 0; ") != NULL);
+    s_calls[0] = '\0';
+    s_test_panel.address = (uint8_t)(s_test_panel.address + 1);
+    refresh();
+    check("blank: other changes leave the backlight alone", strstr(s_calls, "backlight") == NULL);
+
+    s_test_panel.display_on = true;
+    s_calls[0] = '\0';
+    refresh();
+    render();
+    check("awake: layer gone, backlight on, the shift kept",
+          lv_obj_is_hidden(s_ui.dim) && strstr(s_calls, "backlight 1; ") != NULL &&
+              coords_are(s_ui.field[0].background, 6, 6, 393, 233));
+
+    s_backlight_result = ESP_FAIL;
+    s_test_panel.display_on = false;
+    s_logs[0] = '\0';
+    refresh();
+    check("backlight error: logged", strcmp(s_logs, "E ui: backlight off: ESP_FAIL\n") == 0);
+    s_backlight_result = ESP_OK;
+    s_test_panel.display_on = true;
+    refresh();
+}
+
 static void render(void)
 {
     lv_refr_now(NULL);
@@ -414,6 +463,23 @@ static void on_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixe
 }
 
 // ---- fakes -----------------------------------------------------------------------------------
+
+esp_err_t display_backlight(bool on)
+{
+    record(on ? "backlight 1" : "backlight 0");
+    return s_backlight_result;
+}
+
+void host_log(char level, const char *tag, const char *format, ...)
+{
+    size_t used = strlen(s_logs);
+    used += (size_t)snprintf(s_logs + used, sizeof s_logs - used, "%c %s: ", level, tag);
+    va_list arguments;
+    va_start(arguments, format);
+    used += (size_t)vsnprintf(s_logs + used, sizeof s_logs - used, format, arguments);
+    va_end(arguments);
+    snprintf(s_logs + used, sizeof s_logs - used, "\n");
+}
 
 bool lvgl_port_lock(uint32_t timeout_ms)
 {

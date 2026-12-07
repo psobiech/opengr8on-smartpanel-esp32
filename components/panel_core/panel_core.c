@@ -134,6 +134,7 @@ void panel_tick(panel_t *panel, uint64_t now_us)
                                                                                  : panel->proximity_timeout_ms;
     if (panel->display_on && (int64_t)(now_us - panel->display_activity_us) >= (int64_t)timeout_ms * 1000) {
         panel->display_on = false;
+        panel->display_off_us = now_us;
         panel->version++;
     }
 }

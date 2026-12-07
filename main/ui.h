@@ -16,6 +16,7 @@
 // CONFIG_LV_DEF_REFR_PERIOD, 16 ms): a touch shows within ~40 ms
 #define UI_REFRESH_MS 20
 
-// After display_start(): builds the screen from the current panel state, then an LVGL timer (the
-// LVGL task, core 1) redraws it from the panel, read with panel_lock held.
+// After display_start(): builds the screen from the current panel state and turns the backlight on,
+// then an LVGL timer (the LVGL task, core 1) redraws it from the panel, read with panel_lock held;
+// the backlight follows the display sleep from then on.
 void ui_start(panel_t *panel, SemaphoreHandle_t panel_lock);

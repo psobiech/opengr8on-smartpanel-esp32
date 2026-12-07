@@ -13,6 +13,18 @@
 // Last poll within this time: the CLU link counts as online
 #define UI_ONLINE_POLL_US 2000000
 
+// Display sleep: dimmed once the core turns the display off (ProximityTimeout), blank
+// UI_BLANK_AFTER_US later; a touch or SwitchOnDisplay wakes it (the core).
+#define UI_BLANK_AFTER_US 10000000
+// Pixel shift while dimmed / blank: one 1-pixel step around a +-2 pixel square, at most every period
+#define UI_PIXEL_SHIFT_PERIOD_US 120000000ull
+
+typedef enum {
+    UI_AWAKE = 0,
+    UI_DIM,   // a dark layer over the screen: readable, the buttons work
+    UI_BLANK, // backlight off; the waking touch is swallowed (touch.c)
+} ui_sleep_t;
+
 typedef enum {
     UI_LINK_WAITING = 0, // not addressed: waiting for the CLU
     UI_LINK_ADDRESSED,   // addressed, no poll lately
@@ -36,10 +48,26 @@ typedef struct {
     bool has_temperature;
     int16_t temperature_deci; // 0.1 C
     uint8_t oled[OLED_W * OLED_H / 8]; // shown OLED content, 1 bpp, row-major, MSB = leftmost
+    ui_sleep_t sleep;
+    int8_t shift_x; // pixel shift of the whole screen (ui_model_shift)
+    int8_t shift_y;
 } ui_model_t;
+
+// Where the pixel shift is: advanced by ui_model_shift(), kept across wake-ups.
+typedef struct {
+    uint64_t next_step_us; // no step before this time
+    uint8_t steps;         // 0: not shifted yet
+} ui_pixel_shift_t;
 
 // Panel lock held.
 void ui_model_take(ui_model_t *model, const panel_t *panel, uint64_t now_us);
+
+// Display sleep phase now. Panel lock held.
+ui_sleep_t ui_model_sleep(const panel_t *panel, uint64_t now_us);
+
+// Sets model->shift_x / shift_y, one step further while the model is dimmed / blank and the period
+// since the last step has passed.
+void ui_model_shift(ui_model_t *model, ui_pixel_shift_t *shift, uint64_t now_us);
 
 // Label bytes from the CLU as UTF-8 for the UI font: valid 2- and 3-byte UTF-8 is kept, any other
 // byte >= 0x80 is Latin-1 (as panel_to_ascii reads it); 0x7f (the panel font's degree) becomes

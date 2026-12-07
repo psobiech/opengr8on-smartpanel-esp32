@@ -9,8 +9,8 @@
 #define DISPLAY_H_RES 800
 #define DISPLAY_V_RES 480
 
-// Reset the LCD, start the RGB scan-out and LVGL. The backlight stays off: display_backlight() once
-// the screen has content (else LVGL's empty white screen shows first). On an error the panel runs
+// Reset the LCD, start the RGB scan-out and LVGL. The backlight stays off: the UI (ui.c) turns it on
+// once the screen has content (else LVGL's empty white screen shows first) and off while blank. On an error the panel runs
 // headless.
 esp_err_t display_start(void);
 

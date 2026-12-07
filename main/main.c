@@ -66,8 +66,7 @@ void app_main(void)
     if (board_io_start(&board_bus) == ESP_OK) {
         esp_err_t result = display_start();
         if (result == ESP_OK) {
-            ui_start(&s_panel, panel_lock);
-            result = display_backlight(true); // after the UI: LVGL's empty white screen never shows
+            ui_start(&s_panel, panel_lock); // turns the backlight on: LVGL's empty white screen never shows
         }
         if (result != ESP_OK) {
             ESP_LOGE(TAG, "display: %s", esp_err_to_name(result));

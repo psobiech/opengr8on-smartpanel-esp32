@@ -150,8 +150,17 @@ Plan:
   reports 150 ms. Not through LVGL input: it handles one pointer, the panel needs per-field
   multi-touch.
 
-### 4. Display sleep
+### 4. Display sleep — done
 
+- [x] Sleep phase in the UI model (`ui_model_sleep`: awake / dimmed when the core turns the display
+  off, `panel_t.display_off_us` / blank 10 s later); `ui.c`: dark layer (60 %) while dimmed,
+  backlight off while blank (the UI owns the backlight now, written only on a change), the whole
+  screen in one container shifted by the pixel shift (`ui_model_shift`, kept across wake-ups);
+  `touch.c`: the touch that wakes a blank display is swallowed until all fingers are gone for 40 ms.
+  Tests: `test_ui_model.c`, `test_ui.c`, `test_touch.c`, `test_panel.c` (off time).
+- [x] board check (2026-12-07): dim after ProximityTimeout, dark 10 s later, a touch wakes it.
+
+Plan:
 - After ProximityTimeout (core `display_on`): dim, then blank 10 s later; wake on touch or
   `SwitchOnDisplay`, the waking touch on a blank display is swallowed.
 - Backlight is on/off only (CH422G EXIO2): dim = a semi-transparent black layer over the UI (still

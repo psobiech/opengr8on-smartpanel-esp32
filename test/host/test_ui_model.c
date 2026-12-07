@@ -19,6 +19,8 @@ static void test_link(panel_t *panel);
 static void test_status_and_oled(panel_t *panel);
 static void test_equal_models_compare_equal(panel_t *panel);
 static void test_labels(void);
+static void test_sleep(panel_t *panel);
+static void test_pixel_shift(void);
 static void check_label(const char *name, const char *source, const char *expected);
 static void check(const char *name, int condition);
 
@@ -33,6 +35,8 @@ int main(void)
     test_status_and_oled(&test_panel);
     test_equal_models_compare_equal(&test_panel);
     test_labels();
+    test_sleep(&test_panel);
+    test_pixel_shift();
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
@@ -167,6 +171,60 @@ static void test_labels(void)
         strcat(expected, "é");
     }
     check_label("label: 16 Latin-1 bytes fit (32 bytes of UTF-8)", sixteen_latin1, expected);
+}
+
+// Awake while the core has the display on; dimmed when it goes off, blank 10 s later.
+static void test_sleep(panel_t *panel)
+{
+    static ui_model_t model;
+    panel->display_on = true;
+    panel->display_off_us = 0;
+    ui_model_take(&model, panel, NOW_US);
+    check("sleep: awake while the display is on", model.sleep == UI_AWAKE);
+    panel->display_on = false;
+    panel->display_off_us = NOW_US;
+    ui_model_take(&model, panel, NOW_US);
+    check("sleep: dimmed when the display goes off", model.sleep == UI_DIM);
+    check("sleep: still dimmed just before 10 s", ui_model_sleep(panel, NOW_US + UI_BLANK_AFTER_US - 1) == UI_DIM);
+    check("sleep: blank after 10 s", ui_model_sleep(panel, NOW_US + UI_BLANK_AFTER_US) == UI_BLANK);
+    panel->display_on = true;
+    check("sleep: awake again once the core wakes the display",
+          ui_model_sleep(panel, NOW_US + UI_BLANK_AFTER_US) == UI_AWAKE);
+}
+
+// One step along the square per period while asleep, none while awake; kept across wake-ups; the
+// path wraps around after 16 steps.
+static void test_pixel_shift(void)
+{
+    ui_pixel_shift_t shift = {0};
+    ui_model_t model = {.sleep = UI_AWAKE};
+    uint64_t now = NOW_US;
+    ui_model_shift(&model, &shift, now);
+    check("shift: none while awake", model.shift_x == 0 && model.shift_y == 0 && shift.steps == 0);
+    model.sleep = UI_DIM;
+    ui_model_shift(&model, &shift, now);
+    check("shift: first step as the display dims", model.shift_x == -2 && model.shift_y == -2);
+    ui_model_shift(&model, &shift, now + UI_PIXEL_SHIFT_PERIOD_US - 1);
+    check("shift: no step before 2 min", model.shift_x == -2 && model.shift_y == -2);
+    model.sleep = UI_BLANK;
+    ui_model_shift(&model, &shift, now + UI_PIXEL_SHIFT_PERIOD_US);
+    check("shift: 1 pixel on after 2 min, also while blank", model.shift_x == -1 && model.shift_y == -2);
+    model.sleep = UI_AWAKE;
+    ui_model_shift(&model, &shift, now + 10 * UI_PIXEL_SHIFT_PERIOD_US);
+    check("shift: kept while awake, no step", model.shift_x == -1 && model.shift_y == -2 && shift.steps == 2);
+    model.sleep = UI_DIM;
+    int moved_one_pixel = 1;
+    int previous_x = model.shift_x, previous_y = model.shift_y;
+    for (int step = 3; step <= 18; step++) {
+        now += 20 * UI_PIXEL_SHIFT_PERIOD_US;
+        ui_model_shift(&model, &shift, now);
+        moved_one_pixel = moved_one_pixel && abs(model.shift_x - previous_x) + abs(model.shift_y - previous_y) == 1 &&
+                          abs(model.shift_x) <= 2 && abs(model.shift_y) <= 2;
+        previous_x = model.shift_x;
+        previous_y = model.shift_y;
+    }
+    check("shift: every step 1 pixel, within +-2, around the square and on (wraps after 16)",
+          moved_one_pixel && model.shift_x == -1 && model.shift_y == -2);
 }
 
 static void check_label(const char *name, const char *source, const char *expected)

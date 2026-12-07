@@ -181,6 +181,8 @@ int main(int argc, char **argv)
     check("display: awake before ProximityTimeout", panel->display_on);
     idle_bus(panel, 20000);
     check("display: asleep after ProximityTimeout without a touch", !panel->display_on);
+    check("display: the time it went off kept", panel->display_off_us >= touch_us + 5000000 &&
+                                                    panel->display_off_us <= now);
     tx_reset();
     poll(panel, 0x12);
     poll(panel, 0x12);

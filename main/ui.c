@@ -1,7 +1,9 @@
 // The screen on LVGL, designed for 800x480 (layout as the RP2350 panel, FEATURES.md "Ekran"): the 4
 // button fields are the screen's quadrants, label and LED in the outer corner; the 128x64 "OLED" sits
 // 3x scaled in the middle over them, the page dots above it, the status bar below it. Built once;
-// afterwards only the widgets' content changes. Everything here runs with the LVGL lock held:
+// afterwards only the widgets' content changes. Display sleep (ui_model.h): a dark layer over it all
+// while dimmed, the backlight off while blank, the whole screen shifted by a few pixels meanwhile.
+// The UI owns the backlight: on with the first frame. Everything here runs with the LVGL lock held:
 // ui_start() takes it, the refresh timer runs in the LVGL task, which holds it. The panel lock is
 // taken inside the LVGL lock, never the other way round (the bus task takes only the panel lock), so
 // the two cannot deadlock.
@@ -13,6 +15,7 @@
 
 #include "display.h"
 #include "esp_attr.h"
+#include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "esp_timer.h"
 #include "lvgl.h"
@@ -65,6 +68,8 @@
 #define COLOR_OLED_UNLIT      0x10181f // an unlit dot, faintly visible as on a real OLED's grid
 #define COLOR_PAGE_DOT        0x4b5563
 #define COLOR_PAGE_DOT_ACTIVE 0xe8eaed
+#define COLOR_DIM             0x000000
+#define DIM_OPACITY           LV_OPA_60
 
 // Montserrat with ASCII, Latin-1 and the Polish letters (tools/gen_fonts.sh): what ui_model_label()
 // lets through
@@ -85,6 +90,9 @@ static struct {
     ui_model_t taken; // static, not on the LVGL task's stack: the OLED copy alone is 1 KB
     ui_model_t shown;
     bool drawn;
+    ui_pixel_shift_t pixel_shift;
+    lv_obj_t *root; // everything but the dim layer: moved by the pixel shift
+    lv_obj_t *dim;
     lv_obj_t *link;
     lv_obj_t *identity;
     lv_obj_t *temperature;
@@ -96,10 +104,12 @@ static struct {
 // The OLED canvas' pixels (RGB565, 144 KB): in PSRAM (CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY)
 static EXT_RAM_BSS_ATTR uint16_t s_oled_pixels[OLED_WIDTH * OLED_HEIGHT] __attribute__((aligned(64)));
 
-static void build_field(lv_obj_t *screen, int slot);
-static void build_oled(lv_obj_t *screen);
-static void build_page_dots(lv_obj_t *screen);
-static void build_status_bar(lv_obj_t *screen);
+static const char *TAG = "ui";
+
+static void build_field(lv_obj_t *parent, int slot);
+static void build_oled(lv_obj_t *parent);
+static void build_page_dots(lv_obj_t *parent);
+static void build_status_bar(lv_obj_t *parent);
 static lv_obj_t *create_box(lv_obj_t *parent, uint32_t color, int32_t radius);
 static lv_obj_t *create_label(lv_obj_t *parent, const lv_font_t *font);
 static void on_refresh_timer(lv_timer_t *timer);
@@ -109,6 +119,7 @@ static void show_field(ui_field_t *field, const ui_slot_model_t *slot_model);
 static void show_oled(const uint8_t *oled);
 static void show_page(uint8_t page);
 static void show_status(const ui_model_t *model);
+static void show_sleep(const ui_model_t *model);
 
 void ui_start(panel_t *panel, SemaphoreHandle_t panel_lock)
 {
@@ -118,12 +129,18 @@ void ui_start(panel_t *panel, SemaphoreHandle_t panel_lock)
     lv_obj_t *screen = lv_screen_active();
     lv_obj_set_scrollable(screen, false);
     lv_obj_set_style_bg_color(screen, lv_color_hex(COLOR_SCREEN), LV_PART_MAIN);
+    s_ui.root = create_box(screen, COLOR_SCREEN, 0);
+    lv_obj_set_size(s_ui.root, SCREEN_WIDTH, SCREEN_HEIGHT);
     for (int slot = 0; slot < PANEL_SLOTS; slot++) {
-        build_field(screen, slot);
+        build_field(s_ui.root, slot);
     }
-    build_oled(screen); // over the fields' inner corners
-    build_page_dots(screen);
-    build_status_bar(screen);
+    build_oled(s_ui.root); // over the fields' inner corners
+    build_page_dots(s_ui.root);
+    build_status_bar(s_ui.root);
+    s_ui.dim = create_box(screen, COLOR_DIM, 0);
+    lv_obj_set_size(s_ui.dim, SCREEN_WIDTH, SCREEN_HEIGHT);
+    lv_obj_set_style_bg_opa(s_ui.dim, DIM_OPACITY, LV_PART_MAIN);
+    lv_obj_set_hidden(s_ui.dim, true);
     refresh();
     lv_timer_create(on_refresh_timer, UI_REFRESH_MS, NULL);
     lvgl_port_unlock();
@@ -131,7 +148,7 @@ void ui_start(panel_t *panel, SemaphoreHandle_t panel_lock)
 
 // Slot 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right. The LED in the outer corner, the
 // label next to it towards the middle.
-static void build_field(lv_obj_t *screen, int slot)
+static void build_field(lv_obj_t *parent, int slot)
 {
     static const lv_align_t corners[PANEL_SLOTS] = {LV_ALIGN_TOP_LEFT, LV_ALIGN_TOP_RIGHT, LV_ALIGN_BOTTOM_LEFT,
                                                     LV_ALIGN_BOTTOM_RIGHT};
@@ -140,7 +157,7 @@ static void build_field(lv_obj_t *screen, int slot)
     int row = slot / FIELD_COLUMNS;
     bool right = column == 1;
     bool bottom = row == 1;
-    field->background = create_box(screen, COLOR_FIELD, FIELD_RADIUS);
+    field->background = create_box(parent, COLOR_FIELD, FIELD_RADIUS);
     lv_obj_set_size(field->background, FIELD_WIDTH, FIELD_HEIGHT);
     lv_obj_set_pos(field->background, FIELD_GAP + column * (FIELD_WIDTH + FIELD_GAP),
                    FIELD_GAP + row * (FIELD_HEIGHT + FIELD_GAP));
@@ -158,19 +175,19 @@ static void build_field(lv_obj_t *screen, int slot)
                     right ? -LED_LABEL_GAP : LED_LABEL_GAP, 0);
 }
 
-static void build_oled(lv_obj_t *screen)
+static void build_oled(lv_obj_t *parent)
 {
-    s_ui.oled = lv_canvas_create(screen);
+    s_ui.oled = lv_canvas_create(parent);
     lv_canvas_set_buffer(s_ui.oled, s_oled_pixels, OLED_WIDTH, OLED_HEIGHT, LV_COLOR_FORMAT_RGB565);
     lv_obj_set_pos(s_ui.oled, OLED_X, OLED_Y);
 }
 
 // One dot per page, centred above the OLED.
-static void build_page_dots(lv_obj_t *screen)
+static void build_page_dots(lv_obj_t *parent)
 {
     int32_t row_width = (PANEL_PAGES - 1) * PAGE_DOT_SPACING + PAGE_DOT_SIZE;
     for (int page = 0; page < PANEL_PAGES; page++) {
-        lv_obj_t *dot = create_box(screen, COLOR_PAGE_DOT, LV_RADIUS_CIRCLE);
+        lv_obj_t *dot = create_box(parent, COLOR_PAGE_DOT, LV_RADIUS_CIRCLE);
         lv_obj_set_size(dot, PAGE_DOT_SIZE, PAGE_DOT_SIZE);
         lv_obj_set_pos(dot, (SCREEN_WIDTH - row_width) / 2 + page * PAGE_DOT_SPACING,
                        OLED_Y - PAGE_DOTS_GAP - PAGE_DOT_SIZE);
@@ -179,9 +196,9 @@ static void build_page_dots(lv_obj_t *screen)
 }
 
 // Under the OLED, as wide: link dot and address or SN on the left, temperature on the right.
-static void build_status_bar(lv_obj_t *screen)
+static void build_status_bar(lv_obj_t *parent)
 {
-    lv_obj_t *bar = create_box(screen, COLOR_STATUS_BAR, STATUS_BAR_RADIUS);
+    lv_obj_t *bar = create_box(parent, COLOR_STATUS_BAR, STATUS_BAR_RADIUS);
     lv_obj_set_size(bar, OLED_WIDTH, STATUS_BAR_HEIGHT);
     lv_obj_set_pos(bar, OLED_X, OLED_Y + OLED_HEIGHT + STATUS_BAR_GAP);
     lv_obj_set_style_pad_hor(bar, STATUS_BAR_PADDING, LV_PART_MAIN);
@@ -227,8 +244,10 @@ static void on_refresh_timer(lv_timer_t *timer)
 static void refresh(void)
 {
     xSemaphoreTake(s_ui.panel_lock, portMAX_DELAY);
-    ui_model_take(&s_ui.taken, s_ui.panel, (uint64_t)esp_timer_get_time());
+    uint64_t now_us = (uint64_t)esp_timer_get_time();
+    ui_model_take(&s_ui.taken, s_ui.panel, now_us);
     xSemaphoreGive(s_ui.panel_lock);
+    ui_model_shift(&s_ui.taken, &s_ui.pixel_shift, now_us);
     if (s_ui.drawn && memcmp(&s_ui.taken, &s_ui.shown, sizeof s_ui.taken) == 0) {
         return;
     }
@@ -248,6 +267,7 @@ static void show(const ui_model_t *model)
     }
     show_page(model->page);
     show_status(model);
+    show_sleep(model);
 }
 
 // LED green / red; while off, a dim dot with location LEDs on (ButtonsLEDMode 1), else nothing.
@@ -314,5 +334,20 @@ static void show_status(const ui_model_t *model)
         lv_label_set_text(s_ui.temperature, text);
     } else {
         lv_label_set_text(s_ui.temperature, "");
+    }
+}
+
+// The backlight is written only when it changes (an I2C write to the CH422G); an error is logged
+// and tried again with the next change.
+static void show_sleep(const ui_model_t *model)
+{
+    lv_obj_set_pos(s_ui.root, model->shift_x, model->shift_y);
+    lv_obj_set_hidden(s_ui.dim, model->sleep == UI_AWAKE);
+    bool backlight = model->sleep != UI_BLANK;
+    if (!s_ui.drawn || backlight != (s_ui.shown.sleep != UI_BLANK)) {
+        esp_err_t result = display_backlight(backlight);
+        if (result != ESP_OK) {
+            ESP_LOGE(TAG, "backlight %s: %s", backlight ? "on" : "off", esp_err_to_name(result));
+        }
     }
 }

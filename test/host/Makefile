@@ -53,8 +53,8 @@ $(OUT)/test_ui_model: test_ui_model.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(
 $(OUT)/test_gt911: test_gt911.c $(MAIN)/gt911.c $(STUBS) $(HDRS)
 	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_gt911.c
 
-$(OUT)/test_touch: test_touch.c $(MAIN)/touch.c $(CORE)/panel_core.c $(STUBS) $(HDRS)
-	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_touch.c $(CORE)/panel_core.c
+$(OUT)/test_touch: test_touch.c $(MAIN)/touch.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS)
+	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_touch.c $(MAIN)/ui_model.c $(CORE)/panel_core.c
 
 # The screen rendered by the real LVGL, from the real UI model and panel core.
 $(OUT)/test_ui: test_ui.c $(MAIN)/ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS) $(UI_FONT_OBJS) \

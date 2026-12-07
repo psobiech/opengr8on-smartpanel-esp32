@@ -2,7 +2,8 @@
 // scripted GT911 (main/gt911.c faked: its own test covers it): start-up (GT911 init, levels from
 // menuconfig, task on core 1) and its errors, quadrant fields and the swipe-only middle of the OLED,
 // press after 80 ms or on a tap, release debounce, several fingers on one field, drags (no press, or
-// the press cancelled), swipes (gestures, page flip), stale reports, display activity, the task loop.
+// the press cancelled), swipes (gestures, page flip), stale reports, display activity, the touch
+// that wakes a blank display swallowed (not a dimmed one), the task loop.
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -47,6 +48,7 @@ static void test_fingers_share_a_field(void);
 static void test_drag(void);
 static void test_swipe(void);
 static void test_stale_and_errors(void);
+static void test_waking_touch(void);
 static void test_task(void);
 static void fingers(int point_count, ...);
 static void no_new_report(uint64_t after_us);
@@ -70,6 +72,7 @@ int main(void)
     test_drag();
     test_swipe();
     test_stale_and_errors();
+    test_waking_touch();
     test_task();
 
     printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
@@ -295,6 +298,42 @@ static void test_stale_and_errors(void)
     no_new_report(40 * MS);
     check("stale: released once reports stop for 150 ms (plus the debounce)", !s_test_panel.slot_down[0]);
     check("stale: no lock left held", s_lock_depth == 0);
+}
+
+// Blank: the waking touch presses nothing until all fingers are gone for 40 ms. Dimmed: it wakes
+// the display and presses as usual.
+static void test_waking_touch(void)
+{
+    s_test_panel.button_values = 0;
+    s_test_panel.display_on = false;
+    s_test_panel.display_off_us = s_now_us - UI_BLANK_AFTER_US;
+    fingers(1, 1, 100, 100);
+    check("blank: the touch wakes the display", s_test_panel.display_on);
+    s_now_us += 80 * MS;
+    fingers(1, 1, 100, 100);
+    s_now_us += 10 * MS;
+    fingers(0);
+    check("blank: the waking touch presses nothing", !s_test_panel.slot_down[0] && !button_toggled(0));
+    s_now_us += 30 * MS;
+    fingers(1, 1, 100, 100);
+    s_now_us += 80 * MS;
+    fingers(1, 1, 100, 100);
+    check("blank: a finger back within 40 ms is still swallowed", !s_test_panel.slot_down[0]);
+    lift_all();
+    fingers(1, 2, 100, 100);
+    s_now_us += 80 * MS;
+    fingers(1, 2, 100, 100);
+    check("blank: the next touch presses", s_test_panel.slot_down[0] && button_toggled(0));
+    lift_all();
+
+    s_test_panel.button_values = 0;
+    s_test_panel.display_on = false;
+    s_test_panel.display_off_us = s_now_us - 1000 * MS;
+    fingers(1, 1, 100, 100);
+    s_now_us += 80 * MS;
+    fingers(1, 1, 100, 100);
+    check("dimmed: woken, and the touch presses", s_test_panel.display_on && s_test_panel.slot_down[0]);
+    lift_all();
 }
 
 // Every TOUCH_POLL_MS: a poll with the time of the clock.

@@ -7,7 +7,9 @@
 // released (an ordinary release for the CLU). A drag of SWIPE_PX is a gesture (PANEL OnGesture*, by
 // its main axis); sideways it also flips the page in PageControlMode 1 (the core).
 // A finger is gone after RELEASE_DEBOUNCE_US without it in the reports, or when reports stop for
-// STALE_REPORT_US. Any finger on the glass restarts the display's ProximityTimeout.
+// STALE_REPORT_US. Any finger on the glass restarts the display's ProximityTimeout and wakes the
+// display; the touch that wakes a blank display presses nothing (the user could not see what they
+// tapped).
 #include "touch.h"
 
 #include <stdbool.h>
@@ -20,6 +22,7 @@
 #include "gt911.h"
 #include "sdkconfig.h"
 #include "ui.h"
+#include "ui_model.h"
 
 #define DRAG_PX             24
 #define SWIPE_PX            80
@@ -57,9 +60,12 @@ static SemaphoreHandle_t s_panel_lock;
 static finger_t s_fingers[GT911_MAX_POINTS];
 static gt911_report_t s_report; // the latest report: the fingers stay until the next one
 static uint64_t s_report_us;
+static bool s_swallowing; // a touch woke the blank display: nothing reaches the fields until it lifts
+static uint64_t s_last_touch_us;
 
 static void touch_task(void *argument);
 static void poll(uint64_t now_us);
+static bool swallow_waking_touch(int point_count, uint64_t now_us);
 static void update_fingers(const gt911_point_t *points, int point_count, uint64_t now_us);
 static void track(const gt911_point_t *point, uint64_t now_us);
 static void lift(finger_t *finger, uint64_t now_us);
@@ -108,16 +114,32 @@ static void poll(uint64_t now_us)
     }
     int point_count = now_us - s_report_us < STALE_REPORT_US ? s_report.point_count : 0;
     xSemaphoreTake(s_panel_lock, portMAX_DELAY);
-    update_fingers(s_report.point, point_count, now_us);
+    if (!swallow_waking_touch(point_count, now_us)) {
+        update_fingers(s_report.point, point_count, now_us);
+    }
     xSemaphoreGive(s_panel_lock);
+}
+
+// Any finger restarts the countdown and wakes the display. Waking a blank display starts the
+// swallowing, which lasts until no finger was seen for RELEASE_DEBOUNCE_US. Panel lock held; true
+// while the touch must not reach the fields.
+static bool swallow_waking_touch(int point_count, uint64_t now_us)
+{
+    if (point_count > 0) {
+        bool blank = ui_model_sleep(s_panel, now_us) == UI_BLANK;
+        if (panel_display_touch(s_panel, now_us) && blank) {
+            s_swallowing = true;
+        }
+        s_last_touch_us = now_us;
+    } else if (s_swallowing && now_us - s_last_touch_us >= RELEASE_DEBOUNCE_US) {
+        s_swallowing = false;
+    }
+    return s_swallowing;
 }
 
 // Panel lock held.
 static void update_fingers(const gt911_point_t *points, int point_count, uint64_t now_us)
 {
-    if (point_count > 0) {
-        panel_display_touch(s_panel, now_us);
-    }
     for (int i = 0; i < point_count; i++) {
         track(&points[i], now_us);
     }

@@ -32,6 +32,32 @@ void ui_model_take(ui_model_t *model, const panel_t *panel, uint64_t now_us)
     model->has_temperature = panel->has_temperature;
     model->temperature_deci = (int16_t)(panel->temperature_centi / 10);
     memcpy(model->oled, panel->oled_shown, sizeof model->oled);
+    model->sleep = ui_model_sleep(panel, now_us);
+}
+
+ui_sleep_t ui_model_sleep(const panel_t *panel, uint64_t now_us)
+{
+    if (panel->display_on) {
+        return UI_AWAKE;
+    }
+    return (int64_t)(now_us - panel->display_off_us) >= UI_BLANK_AFTER_US ? UI_BLANK : UI_DIM;
+}
+
+// The path around the square, 1 pixel per step (as the RP2350 panel); the first step leaves the
+// unshifted position.
+void ui_model_shift(ui_model_t *model, ui_pixel_shift_t *shift, uint64_t now_us)
+{
+    static const int8_t path[][2] = {
+        {-2, -2}, {-1, -2}, {0, -2}, {1, -2}, {2, -2}, {2, -1}, {2, 0},   {2, 1},
+        {2, 2},   {1, 2},   {0, 2},  {-1, 2}, {-2, 2}, {-2, 1}, {-2, 0}, {-2, -1},
+    };
+    const size_t path_length = sizeof path / sizeof path[0];
+    if (model->sleep != UI_AWAKE && now_us >= shift->next_step_us) {
+        shift->next_step_us = now_us + UI_PIXEL_SHIFT_PERIOD_US;
+        shift->steps = (uint8_t)(shift->steps % path_length + 1); // 1..path_length
+    }
+    model->shift_x = shift->steps ? path[shift->steps - 1][0] : 0;
+    model->shift_y = shift->steps ? path[shift->steps - 1][1] : 0;
 }
 
 // Each input byte gives at most 2 output bytes: a 16-byte label always fits UI_LABEL_BYTES.
