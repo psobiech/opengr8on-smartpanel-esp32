@@ -17,7 +17,8 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
 - `test/host/` - host-side unit tests (plain gcc, ASan/UBSan, gcov coverage); `Makefile`, `coverage.py`,
   `fixtures/` (PNG files from `tools/gen_png_fixtures.py`),
   `stubs/` (ESP-IDF stand-ins: declarations only, each test defines the fakes it needs), `lv_conf.h`
-  (the real LVGL from `managed_components/`, built by the Makefile: run `idf.py reconfigure` once)
+  (the real LVGL from `managed_components/`, built by the Makefile: run `idf.py reconfigure` once),
+  `preview.c` (`make -C test/host preview`: the README screenshots `docs/screenshot_*.png`)
 - `.github/workflows/firmware.yml` - CI: ESP-IDF build, host tests with the coverage gate, release on `v*` tags
 - `fonts/` - NotoSans-Medium.ttf (SIL OFL, `OFL.txt`; the RP2350 panel's font); `tools/gen_fonts.sh`
   generates the UI font `main/ui_font_noto_*.c` from it (committed; generated data, not in the coverage)

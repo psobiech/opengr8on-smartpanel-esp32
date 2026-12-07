@@ -1,5 +1,12 @@
 # opengr8on-smartpanel-esp32 — emulator Grenton SMART_PANEL_FM_4
 
+| Połączony z CLU (przycisk „Rolety” wciśnięty) | Czeka na CLU (bez adresu, strona 2) |
+|---|---|
+| ![Panel połączony z CLU](docs/screenshot_online.png) | ![Panel czekający na CLU](docs/screenshot_waiting.png) |
+
+Zrzuty z renderera na hoście (`make -C test/host preview`): ten sam kod UI (`main/ui.c`,
+`main/ui_draw.c`) i to samo LVGL co firmware.
+
 > **Uwaga / Note:** Dokumentacja, opisy protokołów i zachowanie firmware w tym repozytorium mogą
 > zawierać błędy, nieścisłości lub domysły. Nie gwarantujemy ich dokładności ani kompletności.
 > Oprogramowanie jest dostarczane bez żadnej gwarancji — zob. [Zastrzeżenie prawne](#zastrzeżenie-prawne).
@@ -202,6 +209,7 @@ Wymagania: `gcc` z AddressSanitizer/UBSan, `make`, `python3` (raport pokrycia). 
 ```bash
 make -C test/host test                       # testy na hoście (binarki w test/host/out/)
 make -C test/host coverage FAIL_UNDER=95     # pokrycie (gcov); VERBOSE=1 = niepokryte linie
+make -C test/host preview                    # zrzuty ekranu do README -> docs/screenshot_*.png (zlib)
 ```
 
 `make coverage` zapisuje też `test/host/out/coverage/summary.md` (tabela Markdown) i `coverage.json`.

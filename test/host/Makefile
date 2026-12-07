@@ -96,7 +96,7 @@ $(OUT)/test_rs485_idle: test_rs485_idle.c $(BOOT)/rs485_idle.c $(STUBS)
 	$(CC) $(CFLAGS) -Istubs -o $@ test_rs485_idle.c
 
 # make test CAPTURE=<tfbus capture log>: also replays a real bus capture through the panel.
-.PHONY: test clean coverage
+.PHONY: test clean coverage preview
 test: $(TESTS)
 	$(OUT)/test_panel
 	$(if $(CAPTURE),$(OUT)/test_panel "$(CAPTURE)")
@@ -125,3 +125,15 @@ coverage:
 	$(MAKE) clean
 	$(MAKE) COVERAGE=1 test
 	python3 coverage.py $(if $(FAIL_UNDER),--fail-under $(FAIL_UNDER)) $(if $(VERBOSE),--verbose)
+
+# README screenshots: the screen rendered as test_ui renders it -> docs/screenshot_*.png (needs
+# zlib).
+DOCS := ../../docs
+$(OUT)/preview: preview.c $(MAIN)/ui.c $(MAIN)/ui_draw.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(CORE)/png_icon.c \
+		$(PUFF)/puff.c $(STUBS) $(HDRS) $(UI_FONT_OBJS) $(OUT)/liblvgl.a
+	$(CC) $(CFLAGS) $(FW_INC) -I$(PUFF) -o $@ preview.c $(MAIN)/ui_draw.c $(MAIN)/ui_model.c $(CORE)/panel_core.c \
+		$(CORE)/png_icon.c $(PUFF)/puff.c $(UI_FONT_OBJS) $(OUT)/liblvgl.a -lz -lm
+
+preview: $(OUT)/preview
+	mkdir -p $(DOCS)
+	$(OUT)/preview $(DOCS)

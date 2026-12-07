@@ -194,6 +194,8 @@ Log ESP-IDF na porcie USB (CH343): `<poziom> (<ms od startu>) <tag>: <treść>`,
 - **Testy hosta** (`test/host/`) z zaślepkami ESP-IDF, pod AddressSanitizer/UBSan; pokrycie linii
   ≥ 95% w CI.
 - Ekran renderowany w testach przez prawdziwe LVGL i sprawdzany po pikselach.
+- **Podgląd UI na PC** (`make -C test/host preview`) — zrzuty ekranu do README (`docs/`), ten sam
+  kod UI i LVGL co firmware.
 - Każda wysłana ramka sprawdzana parserem ESP32 CLU (`external/clu-esp32`).
 - Logika panelu i protokół (`components/panel_core`) skopiowane z panelu RP2350.
 - Generator fontu UI: `tools/gen_fonts.sh` (lv_font_conv).
