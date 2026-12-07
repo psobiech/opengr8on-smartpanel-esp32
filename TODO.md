@@ -17,7 +17,7 @@ buzzer, backlight PWM) the feature is replaced or dropped, as listed below.
 | LCD | 800×480 IPS, ST7262, 16-bit RGB565 parallel: DE 5, VSYNC 3, HSYNC 46, PCLK 7; R3..R7 1, 2, 42, 41, 40; G2..G7 39, 0, 45, 48, 47, 21; B3..B7 14, 38, 18, 17, 10. No command interface (pure RGB). |
 | Touch | GT911, I2C SDA 8 / SCL 9, INT 4, RST on CH422G EXIO1 |
 | IO expander | CH422G on the same I2C: EXIO1 touch reset, EXIO2 backlight enable (on/off only), EXIO3 LCD reset (Waveshare demo), EXIO4 SD CS, EXIO5 USB / CAN select |
-| RS485 | SP3485, automatic direction (no DE pin), TX 15, RX 16, termination switch |
+| RS485 | SP3485, automatic direction (no DE pin): our TX 16 (net "RS485_RXD", drives DE/RE through S1), our RX 15 (net "RS485_TXD", from RO); 120 Ω termination on J1 pads 2–3 |
 | SD card | SPI MOSI 11, SCK 12, MISO 13, CS on CH422G EXIO4 |
 | USB | CH343P USB-UART (console, flashing); native USB on GPIO 19/20 shared with CAN (EXIO5) |
 | Other | PCF85063A RTC, CAN (TJA1051, GPIO 19/20), I2C header (HY2.0 4P), ADC sensor header, Li-ion charger |
@@ -73,27 +73,24 @@ is tested on.
   addressed (10), ~65 polls/s, 0 UART errors, 0 bad frames over 100 s. Before that the CLU never
   found the panel (`rx 0 bytes`, the RX line never low): TX and RX were swapped. The Waveshare
   docs / schematic name the nets from the SP3485's side: "RS485_TXD" (IO15) is RO (our RX),
-  "RS485_RXD" (IO16) drives DE/RE through transistor S1 with DI tied to GND (our TX). Fixed: TX GPIO16, RX GPIO15, the bootloader hook holds GPIO16 high (before: GPIO16
-  floated, S1 off, DE high: the panel held the bus at 0).
+  "RS485_RXD" (IO16) drives DE/RE through transistor S1 with DI tied to GND (our TX). Fixed: TX
+  GPIO16, RX GPIO15, the bootloader hook holds GPIO16 high (before: GPIO16 floated, S1 off, DE
+  high: the panel held the bus at 0).
 - [ ] no lost address on other modules during a panel reset (TX low time on a scope / logic
   analyser)
 
-### 2. Display and UI — in progress
+### 2. Display and UI — done except the press highlight fade (icons: step 6, done last)
 
-Status: CH422G, RGB panel / LVGL bring-up, the UI model and the first UI slice (status bar, fields
-with label / LED / press highlight) written. On the board (2026-12-07, before the UI): no errors in
-the log, backlight on, white screen = LVGL's empty default screen (proves nothing about the
-scan-out); the UI slice is the check.
+Status (2026-12-07): RGB panel, LVGL, UI layout as the RP2350 panel, OLED, page dots, status bar and
+fonts with Polish letters checked on the board. The first bring-up showed a white screen: LVGL's
+empty default screen (no UI yet), not a scan-out fault.
 
 - [x] RGB panel (`main/display.c`, `esp_lcd_new_rgb_panel`), two framebuffers in PSRAM, bounce buffer
-  in internal RAM, `esp_lvgl_port` with tearing avoidance (LVGL task on core 1); backlight
-  (`display_backlight()`) turned on by `main.c` after the UI is built; `test_display.c`. Managed components: `main/idf_component.yml`. Timing from the
-  Waveshare demo (PCLK 16 MHz, HSYNC/VSYNC pulse 4, porches 8/8, `pclk_active_neg`) — verify.
-- [ ] check on the board (after `rm sdkconfig`: the LCD and font options in `sdkconfig.defaults`
-  apply): dark screen with the status bar and 4 grey fields (no white flash at boot), steady (no
-  shift / flicker), colours right (green "Online" / LEDs green, not blue or red: B/R data lines), no
-  `E main: board IO` / `E main: display` in the log, the CLU still polls the panel; CH422G mode
-  write before the levels works (touch / LCD out of reset).
+  in internal RAM, `esp_lvgl_port` with tearing avoidance (LVGL task on core 1); the backlight
+  (`display_backlight()`) is owned by the UI (on with the first frame, off while blank);
+  `test_display.c`. Managed components: `main/idf_component.yml`. Timing from the Waveshare demo
+  (PCLK 16 MHz, HSYNC/VSYNC pulse 4, porches 8/8, `pclk_active_neg`).
+- [x] board check: steady picture, colours right, no `E main` lines, the CLU keeps polling.
 - [x] UI model (`main/ui_model.c`, `test_ui_model.c`): the panel state the screen shows, taken under the
   panel lock; labels as UTF-8 for the LVGL font.
 - [x] UI, first slice (`main/ui.c`, `test_ui.c`): status bar (CLU link waiting / addressed / online,
@@ -103,24 +100,27 @@ scan-out); the UI slice is the check.
   in the coverage) and checks pixels. Fonts: see below.
 - [x] UI layout as the RP2350 panel: fields = the screen's quadrants (LED in the outer corner, label
   beside it, one line with "..."), the OLED 3x in the middle (canvas 384x192, 2x2 dots with a
-  1-pixel gap, unlit dots faintly visible; buffer in PSRAM: `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY`,
-  redrawn only when the OLED changed), page dots above it, status bar below it (link dot grey /
-  amber / green, address or SN, temperature). Board check: the look, no tearing on OLED changes.
+  1-pixel gap, unlit dots faintly visible; buffer in PSRAM:
+  `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY`, redrawn only when the OLED changed), page dots above
+  it, status bar below it (link dot grey / amber / green, address or SN, temperature).
 - [x] UI fonts: Montserrat 20 / 28 with ASCII, Latin-1 and the Polish letters, generated by
   `tools/gen_fonts.sh` (lv_font_conv) into `main/ui_font_montserrat_*.c`; `test_ui.c` checks every
-  character `ui_model_label()` keeps has a glyph. LVGL's built-in Montserrat 20 / 28 no longer enabled.
-- [ ] UI: icons; press highlight fading (RP2350: corner glow, 260 ms).
+  character `ui_model_label()` keeps has a glyph. LVGL's built-in Montserrat 20 / 28 no longer
+  enabled.
+- [ ] press highlight fading (RP2350: corner glow, 260 ms); now the field turns lighter while held.
+- [ ] icons: step 6 (done last).
 - [x] `CH422G` driver (`main/ch422g.c` over `i2c_master`, `test_ch422g.c`): backlight, LCD reset,
   touch reset, SD CS; at boot touch / LCD out of reset, backlight off, SD CS low; an I2C error is
   logged, the TFBUS module keeps running. Why not `esp_io_expander_ch422g`: two I2C writes do not
-  need a dependency. Verify on the board: mode write (0x24 ← 0x01) before the levels (0x38).
+  need a dependency. Mode write (0x24 ← 0x01) before the levels (0x38): works on the board.
 - Screen, features as on the RP2350 panel, layout for 800×480:
   - 4 button fields (quadrants) with label, LED (green / red / off, ShowOK / ShowError flash 2 s,
     location LED in ButtonsLEDMode 1, green for a bistable ON), press highlight,
   - 128×64 "OLED" from `panel_oled_pixel()` (3× scaled canvas, dot-matrix look): PrintText,
     Draw / DisplayContent, ClearScreen, `! TIMEOUT !`, gesture text,
   - page dots, status bar: CLU link (online / addressed / waiting), address or SN, temperature.
-- Redraw on `panel_t.version` change and LED flash phases; LVGL repaints every 16 ms (a press shows within ~40 ms).
+- Redraw when the UI model changes (checked every 20 ms, LED flash phases included); LVGL repaints
+  every 16 ms: a press shows within ~40 ms.
 - Polish letters: LVGL font with the Polish glyphs and `°`; the core's ASCII transliteration stays
   only for the 5×7 OLED font.
 - Display / LVGL task on core 1, TFBUS task on core 0. Known ESP32-S3 risk: RGB drift while flash is
@@ -185,7 +185,7 @@ Plan:
   menuconfig. Why: the only sensor on the board. Weakness: it measures the die (load, backlight
   heat); step 10 adds an external sensor option.
 
-### 6. Button icons from the SD card
+### 6. Button icons from the SD card — last (after steps 7–10)
 
 - SD over SPI (`sdspi`), CS held low by the CH422G (only device on that bus; verify card init with a
   permanently low CS — the Waveshare demo does it), FatFS from ESP-IDF, mounted at boot, retried
