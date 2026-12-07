@@ -177,7 +177,7 @@ Plan:
   every 1 s, median of the last 5 good samples, -30..85 C else dropped, menuconfig Temperature
   offset (0.1 C), never below 0 C, a log line every 30 samples (`I temp: raw …`). Started without
   board IO (on the chip).
-- [x] board check (2026-12-07): shown and reported; offset -19.9 C measured against a thermometer,
+- [x] board check (2026-12-07): shown and reported; offset -12.9 C measured against a thermometer,
   the menuconfig default.
 
 Plan:

@@ -60,11 +60,11 @@ menu "Temperature"
     config PANEL_TEMPERATURE_OFFSET_DECI
         int "Offset added to the reading (0.1 C)"
         range -500 500
-        default -199
+        default -129
         help
             The ESP32-S3's internal sensor does not read the room: compare with a thermometer next to
             the panel after ~30 min and enter the difference (e.g. -85 for a reading 8.5 C too high).
-            The default, -19.9 C, was measured on the first board (2026-12-07). The panel never
+            The default, -12.9 C, was measured on the first board (2026-12-07). The panel never
             reports below 0 C.
 
 endmenu
