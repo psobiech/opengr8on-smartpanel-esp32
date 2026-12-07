@@ -120,8 +120,10 @@ empty default screen (no UI yet), not a scan-out fault.
   line fits under it); `test_ui.c` checks every
   character `ui_model_label()` keeps has a glyph. LVGL's built-in Montserrat fonts not enabled.
 - [x] board check (2026-12-07): the RP2350 look, press glow and fade (smooth), label size.
-- [x] monostable LED (core, `panel_slot_led`): green while held and one flash phase (250 ms) after
-  the release, so a quick tap shows too, unless the CLU set the LED (as the bistable ON green).
+- [x] monostable LED (core, `panel_slot_led`): green while held and `PANEL_RELEASE_FADE_US` (260 ms)
+  after the release, so a quick tap shows too, unless the CLU set the LED (as the bistable ON green);
+  the UI fades that green with the press glow (`panel_slot_led_fading`, model `led_level`), off with
+  the glow's last step.
 - [x] the CLU's screen methods wake the display as SwitchOnDisplay does (OnDisplayOn, ProximityTimeout
   restarted): LED_CMD (ShowOK / ShowError / SetLED*), PrintText, ClearScreen, Draw / DisplayContent,
   page changes, a changed label or icon; settings and the buzzer do not. Tests: `test_panel.c`.
@@ -229,7 +231,8 @@ Plan:
 - [x] Drawn in the corner box (`ui_draw.c`, as the RP2350 panel: over the glow, under the bracket and
   LED, opaque pixels exact): in a quadrant half way across, centred 72 px from its top / bottom edge
   (the box now 202 px wide: up to the icon's place); in a side field at its top-left (64×64 place
-  16 / 10 px from the field's left / top edge), the label then one line under it. The model carries
+  16 / 10 px from the field's left / top edge), the label then one line under it; without a label
+  centred in the field. The model carries
   the icon and its id (a new load is a change). Tests: `test_ui.c`, `test_main.c`.
 - [x] board check (2026-12-07): card mounted in SD mode (8 GB), icon loaded and shown.
 - [x] board check (2026-12-07): glow fade still smooth with the wider corner box.

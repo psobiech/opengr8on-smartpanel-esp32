@@ -1,5 +1,6 @@
 // Host tests for the UI model (main/ui_model.c, included) with the real panel core: what each
-// field shows on the current page (the side fields on every page), the press glow and its fade, LED flash phases, the CLU link state, temperature, OLED copy,
+// field shows on the current page (the side fields on every page), the press glow and its fade (a released
+// monostable button's LED fading with it), LED flash phases, the CLU link state, temperature, OLED copy,
 // and labels turned into UTF-8 for the UI font, display sleep phases (blanking on / off, menuconfig
 // bound to a variable here), the pixel shift.
 #include <stdio.h>
@@ -100,14 +101,25 @@ static void test_press_glow(panel_t *panel)
     check("glow: never released, none", model.slot[1].glow == 0);
 
     panel_touch(panel, 1, true, NOW_US);
+    ui_model_take(&model, panel, NOW_US);
+    check("monostable LED: green, full while held", model.slot[1].led == LEDS_GREEN && model.slot[1].led_level == 255);
     panel_touch(panel, 1, false, NOW_US + 30000);
     ui_model_take(&model, panel, NOW_US + 30000);
     check("glow: a tap fades from its release, one step down at once", model.slot[1].glow == UI_GLOW_FULL / UI_GLOW_STEP * UI_GLOW_STEP);
+    check("monostable LED: released, green fading with the glow",
+          model.slot[1].led == LEDS_GREEN && model.slot[1].led_level == model.slot[1].glow);
     ui_model_take(&model, panel, NOW_US + 30000 + UI_GLOW_FADE_US / 2);
     check("glow: half way through the fade, half (a whole step)",
-          model.slot[1].glow == 128);
+          model.slot[1].glow == 128 && model.slot[1].led_level == 128);
     ui_model_take(&model, panel, NOW_US + 30000 + UI_GLOW_FADE_US - 1);
     check("glow: last moment of the fade, the lowest step gone", model.slot[1].glow == 0);
+    check("monostable LED: off with the glow's last step, before the core's time is over",
+          model.slot[1].led == LEDS_OFF && model.slot[1].led_level == 0 &&
+              panel_slot_led(panel, 1, NOW_US + 30000 + UI_GLOW_FADE_US - 1) == LEDS_GREEN);
+    panel->led[1] = LEDS_GREEN;
+    ui_model_take(&model, panel, NOW_US + 30000 + UI_GLOW_FADE_US / 2);
+    check("LED set by the CLU: full while the glow fades", model.slot[1].led == LEDS_GREEN && model.slot[1].led_level == 255);
+    panel->led[1] = LEDS_OFF;
     ui_model_take(&model, panel, NOW_US + 30000 + UI_GLOW_FADE_US);
     check("glow: gone after the fade", model.slot[1].glow == 0 && model.slot[0].glow == 0);
 
@@ -127,10 +139,10 @@ static void test_led_phases(panel_t *panel)
     panel->led[2] = LEDS_FLASH_RED;
     panel->led_flash_until_us[2] = NOW_US + FLASH_PHASE_US / 2;
     ui_model_take(&model, panel, NOW_US);
-    check("LED: flash phase lit", model.slot[2].led == LEDS_RED);
+    check("LED: flash phase lit, full", model.slot[2].led == LEDS_RED && model.slot[2].led_level == 255);
     panel->led_flash_until_us[2] = NOW_US + FLASH_PHASE_US + FLASH_PHASE_US / 2;
     ui_model_take(&model, panel, NOW_US);
-    check("LED: flash phase dark", model.slot[2].led == LEDS_OFF);
+    check("LED: flash phase dark", model.slot[2].led == LEDS_OFF && model.slot[2].led_level == 0);
     panel->led[2] = LEDS_OFF;
 }
 

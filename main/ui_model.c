@@ -16,9 +16,14 @@ void ui_model_take(ui_model_t *model, const panel_t *panel, uint64_t now_us)
         int button = panel_slot_button(panel, slot);
         ui_model_label(slot_model->label, panel->label[button]);
         snprintf(slot_model->icon, sizeof slot_model->icon, "%s", panel_slot_icon(panel, slot));
-        slot_model->led = panel_slot_led(panel, slot, now_us);
         slot_model->locate = panel->buttons_led_mode == 1;
         slot_model->glow = press_glow(panel, slot, now_us);
+        slot_model->led = panel_slot_led(panel, slot, now_us);
+        slot_model->led_level = slot_model->led == LEDS_OFF ? 0 : 255;
+        if (panel_slot_led_fading(panel, slot, now_us)) {
+            slot_model->led_level = slot_model->glow;
+            slot_model->led = slot_model->glow ? LEDS_GREEN : LEDS_OFF; // the last glow step gone: off
+        }
     }
     model->page = panel->page;
     model->address = panel->address;

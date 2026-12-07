@@ -650,7 +650,7 @@ void panel_touch(panel_t *panel, int slot, bool down, uint64_t now_us)
         int button = panel->slot_button[slot];
         if (panel->button_mode[button] == BUTTON_MODE_MONOSTABLE && !button_held(panel, button)) {
             set_button_value(panel, button, false);
-            panel->monostable_led_until_us[button] = now_us + LED_FLASH_PHASE_US;
+            panel->monostable_led_until_us[button] = now_us + PANEL_RELEASE_FADE_US;
         }
     }
     panel->version++;
@@ -794,16 +794,20 @@ led_state_t panel_slot_led(const panel_t *panel, int slot, uint64_t now_us)
     }
     // The real CLU sends no LED_CMD when a bistable button toggles (capture 2026-11-25): the panel
     // shows the ON state itself, unless the CLU set the LED. A monostable button likewise while held
-    // (Value 1) and one flash phase after the release.
+    // (Value 1) and PANEL_RELEASE_FADE_US after the release.
     bool on = panel->button_values & (1u << button);
-    if (state == LEDS_OFF && panel->button_mode[button] == BUTTON_MODE_BISTABLE && on) {
+    if (state == LEDS_OFF && on && panel->button_mode[button] != BUTTON_MODE_LOCKED) {
         return LEDS_GREEN;
     }
-    if (state == LEDS_OFF && panel->button_mode[button] == BUTTON_MODE_MONOSTABLE &&
-        (on || (int64_t)(now_us - panel->monostable_led_until_us[button]) < 0)) {
-        return LEDS_GREEN;
-    }
-    return state;
+    return panel_slot_led_fading(panel, slot, now_us) ? LEDS_GREEN : state;
+}
+
+bool panel_slot_led_fading(const panel_t *panel, int slot, uint64_t now_us)
+{
+    int button = panel_slot_button(panel, slot);
+    bool on = panel->button_values & (1u << button);
+    return panel->led[button] == LEDS_OFF && panel->button_mode[button] == BUTTON_MODE_MONOSTABLE && !on &&
+           (int64_t)(now_us - panel->monostable_led_until_us[button]) < 0;
 }
 
 bool panel_take_beep(panel_t *panel, uint16_t *frequency_hz, uint16_t *duration_ms, uint16_t *volume)

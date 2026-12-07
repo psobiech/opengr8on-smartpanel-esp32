@@ -157,15 +157,21 @@ bool panel_display_touch(panel_t *panel, uint64_t now_us);
 
 void panel_set_temp(panel_t *panel, float celsius);
 
+// After a release the board fades the field's press highlight out over this time; a released
+// monostable button's LED stays green as long (the board fades it with the highlight).
+#define PANEL_RELEASE_FADE_US 260000
+
 // Button index shown on a slot: a page slot's on the current page, a side slot's on every page.
 int panel_slot_button(const panel_t *panel, int slot);
 // Icon file name for a slot right now: IconB while the button is bistable and its Value is 1 (if
 // set), IconA otherwise. "" = none; a leading '~' asks for the negative.
 const char *panel_slot_icon(const panel_t *panel, int slot);
 // Effective LED color for a slot right now (flash phases resolved). Unless the CLU set the LED: green
-// while a bistable button is ON, and while a monostable button is held (at least one flash phase after
-// the release, so a quick tap shows too).
+// while a bistable button is ON, and while a monostable button is held and PANEL_RELEASE_FADE_US
+// after the release (so a quick tap shows too).
 led_state_t panel_slot_led(const panel_t *panel, int slot, uint64_t now_us);
+// The slot's green LED is that after-release time of a monostable button (the board fades it).
+bool panel_slot_led_fading(const panel_t *panel, int slot, uint64_t now_us);
 bool panel_oled_pixel(const panel_t *panel, int x, int y);
 
 bool panel_take_beep(panel_t *panel, uint16_t *frequency_hz, uint16_t *duration_ms, uint16_t *volume);

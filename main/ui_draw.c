@@ -34,7 +34,8 @@ _Static_assert(MAIN_BOX_WIDTH >= CORNER_BOX_WIDTH && MAIN_BOX_WIDTH < UI_MAIN_WI
                    UI_ICON_CENTRE_Y + PNG_ICON_SIZE / 2 <= CORNER_BOX_HEIGHT,
                "a main area corner's icon in its box");
 _Static_assert(UI_SIDE_ICON_LEFT >= UI_SIDE_DIVIDER_WIDTH && UI_SIDE_ICON_LEFT + PNG_ICON_SIZE <= UI_SIDE_WIDTH &&
-                   UI_SIDE_ICON_TOP + PNG_ICON_SIZE <= CORNER_BOX_HEIGHT,
+                   UI_SIDE_ICON_TOP + PNG_ICON_SIZE <= CORNER_BOX_HEIGHT &&
+                   UI_SIDE_ICON_CENTRED_TOP + PNG_ICON_SIZE <= CORNER_BOX_HEIGHT,
                "a side field's icon in its box");
 
 // 8 bits a channel, mixed before the dithered RGB565 packing
@@ -129,8 +130,10 @@ ui_rect_t ui_draw_corner(uint16_t *screen, int slot, const ui_slot_model_t *slot
 {
     if (slot >= PANEL_PAGE_SLOTS) {
         const int field_top = (slot - PANEL_PAGE_SLOTS) * UI_SIDE_FIELD_SIZE;
-        const ui_rect_t icon_place = {UI_SIDE_X + UI_SIDE_ICON_LEFT, field_top + UI_SIDE_ICON_TOP, PNG_ICON_SIZE,
-                                      PNG_ICON_SIZE};
+        const bool centred = !slot_model->label[0]; // no label under it
+        const ui_rect_t icon_place = {UI_SIDE_X + (centred ? UI_SIDE_ICON_CENTRED_LEFT : UI_SIDE_ICON_LEFT),
+                                      field_top + (centred ? UI_SIDE_ICON_CENTRED_TOP : UI_SIDE_ICON_TOP),
+                                      PNG_ICON_SIZE, PNG_ICON_SIZE};
         return draw_corner_box(screen, UI_SCREEN_WIDTH - 1, field_top, true, false, SIDE_BOX_WIDTH, icon_place,
                                slot_model);
     }
@@ -247,10 +250,9 @@ static ui_rect_t draw_corner_box(uint16_t *screen, int corner_x, int corner_y, b
     const int image_left = image ? icon_place.left + (icon_place.width - image->width) / 2 : 0;
     const int image_top = image ? icon_place.top + (icon_place.height - image->height) / 2 : 0;
     const bool led_on = slot_model->led == LEDS_GREEN || slot_model->led == LEDS_RED;
-    const rgb_t led_color = slot_model->led == LEDS_GREEN ? COLOR_LED_GREEN
-                            : slot_model->led == LEDS_RED ? COLOR_LED_RED
-                                                          : COLOR_LED_LOCATE;
-    const rgb_t led_core_color = led_on ? mix(led_color, COLOR_WHITE, 70) : led_color;
+    const int led_level = led_on ? slot_model->led_level : 0; // a fading LED: over the location LED
+    const rgb_t led_color = slot_model->led == LEDS_GREEN ? COLOR_LED_GREEN : COLOR_LED_RED;
+    const rgb_t led_core_color = mix(led_color, COLOR_WHITE, 70);
     const int glow = slot_model->glow;
     const int bracket_opacity = BRACKET_REST_OPACITY + ((255 - BRACKET_REST_OPACITY) * glow >> 8);
     const rgb_t bracket_color = mix(COLOR_TEXT_DIM, COLOR_ACCENT, glow);
@@ -279,12 +281,14 @@ static ui_rect_t draw_corner_box(uint16_t *screen, int corner_x, int corner_y, b
             if (weights->bracket) {
                 color = mix(color, bracket_color, weights->bracket * bracket_opacity >> 8);
             }
-            if (led_on && weights->led_halo) {
-                color = mix(color, led_color, weights->led_halo);
+            if (led_level && weights->led_halo) {
+                color = mix(color, led_color, weights->led_halo * led_level / 255);
             }
-            int led_core = led_on ? weights->led_on : slot_model->locate ? weights->led_locate : 0;
-            if (led_core) {
-                color = mix(color, led_core_color, led_core);
+            if (led_level < 255 && slot_model->locate && weights->led_locate) {
+                color = mix(color, COLOR_LED_LOCATE, weights->led_locate);
+            }
+            if (led_level && weights->led_on) {
+                color = mix(color, led_core_color, weights->led_on * led_level / 255);
             }
             row[screen_x] = pack_dithered(color, screen_x, screen_y);
         }

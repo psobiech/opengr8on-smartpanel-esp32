@@ -872,8 +872,8 @@ static void test_led_flash_during_flash(void)
     check("both flashes over: red again", panel_slot_led(panel, 0, now) == LEDS_RED);
 }
 
-// Monostable without an LED_CMD: green while held and one flash phase (250 ms) after the release, so
-// a quick tap shows too; an LED the CLU set wins.
+// Monostable without an LED_CMD: green while held and PANEL_RELEASE_FADE_US (260 ms, the board fades
+// it with the press highlight) after the release, so a quick tap shows too; an LED the CLU set wins.
 static void test_monostable_led(void)
 {
     static panel_t monostable_panel = {.transmit = on_tx, .log = on_log};
@@ -881,11 +881,14 @@ static void test_monostable_led(void)
     addressed_panel(panel);
     check("monostable at rest: LED off", panel_slot_led(panel, 0, now) == LEDS_OFF);
     panel_touch(panel, 0, true, now);
-    check("monostable held: green", panel_slot_led(panel, 0, now + 2000000) == LEDS_GREEN);
+    check("monostable held: green, not fading",
+          panel_slot_led(panel, 0, now + 2000000) == LEDS_GREEN && !panel_slot_led_fading(panel, 0, now + 2000000));
     now += 2000000;
     panel_touch(panel, 0, false, now);
-    check("monostable released: green for one flash phase",
-          panel_slot_led(panel, 0, now + 249999) == LEDS_GREEN && panel_slot_led(panel, 0, now + 250000) == LEDS_OFF);
+    check("monostable released: green, fading, for PANEL_RELEASE_FADE_US",
+          PANEL_RELEASE_FADE_US == 260000 && panel_slot_led(panel, 0, now + 259999) == LEDS_GREEN &&
+              panel_slot_led_fading(panel, 0, now + 259999) && panel_slot_led(panel, 0, now + 260000) == LEDS_OFF &&
+              !panel_slot_led_fading(panel, 0, now + 260000));
     panel_touch(panel, 1, true, now);
     panel_touch(panel, 1, false, now);
     check("monostable quick tap: green too", panel_slot_led(panel, 1, now + 100000) == LEDS_GREEN);
@@ -893,6 +896,8 @@ static void test_monostable_led(void)
     panel_touch(panel, 2, true, now);
     check("monostable held with an LED the CLU set: that LED", panel_slot_led(panel, 2, now) == LEDS_RED);
     panel_touch(panel, 2, false, now);
+    check("monostable released with an LED the CLU set: that LED, not fading",
+          panel_slot_led(panel, 2, now + 100000) == LEDS_RED && !panel_slot_led_fading(panel, 2, now + 100000));
 }
 
 // Every CLU method that changes what the screen shows wakes a sleeping display (as SwitchOnDisplay);

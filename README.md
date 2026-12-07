@@ -157,7 +157,8 @@ plik w negatywie (odwrócone kolory, przezroczystość bez zmian). Jak w panelu 
 - obraz do 96×96 px, wyświetlany najwyżej 64×64 (większe zmniejszane z zachowaniem proporcji),
   dowolny typ koloru i głębia PNG, bez przeplotu (interlace), w kolorze i z przezroczystością,
 - w ćwiartce ikona jest pośrodku jej szerokości, między etykietą a końcem pasa narożnika; w polu
-  bocznym w lewym górnym rogu, obok narożnika, a etykieta pod nią mieści się w jednej linii,
+  bocznym w lewym górnym rogu, obok narożnika, a etykieta pod nią mieści się w jednej linii (bez
+  etykiety ikona jest pośrodku pola),
 - etykieta (Label) nie zależy od ikony; brakujący plik po prostu nie jest rysowany (przyczyna na USB).
 
 Kartę montuje i pliki czyta osobne zadanie (rdzeń 1), więc ani ekran, ani magistrala nie czekają na

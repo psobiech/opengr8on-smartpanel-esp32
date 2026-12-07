@@ -20,8 +20,8 @@ wynikają ze sprzętu płytki i są opisane niżej. Plan i stan prac: [TODO.md](
 - **Dioda przy przycisku**: zielona, czerwona, wyłączona; `ShowOK` / `ShowError` powodują miganie
   przez 2 s, po czym dioda wraca do poprzedniego koloru.
 - **Bistabilny włączony** świeci zieloną diodą, jeśli CLU nie ustawiło jej koloru.
-- **Monostabilny** świeci na zielono, gdy jest wciśnięty, i jeszcze przez jedną fazę mignięcia
-  (250 ms) po puszczeniu, więc widać też krótkie tapnięcie (chyba że CLU ustawiło kolor diody).
+- **Monostabilny** świeci na zielono, gdy jest wciśnięty, a po puszczeniu gaśnie płynnie razem z
+  poświatą (260 ms), więc widać też krótkie tapnięcie (chyba że CLU ustawiło kolor diody).
 - **ButtonsLEDMode** 1: dioda lokalizacyjna widoczna także przy wyłączonej diodzie.
 - **Podświetlenie wciśnięcia**: narożnik i poświata w rogu, gasnąca w 260 ms.
 
@@ -77,7 +77,7 @@ wynikają ze sprzętu płytki i są opisane niżej. Plan i stan prac: [TODO.md](
 - **Kolor i przezroczystość**; każdy typ koloru i głębia PNG, bez przeplotu; obraz do 96×96 px,
   wyświetlany w rozmiarze maks. 64×64 (zmniejszany z zachowaniem proporcji).
 - W ćwiartce pośrodku jej szerokości, pod etykietą; w polu bocznym w lewym górnym rogu, etykieta
-  pod ikoną w jednej linii.
+  pod ikoną w jednej linii, a bez etykiety ikona jest pośrodku pola.
 - Wczytywanie przy pierwszym użyciu w osobnym zadaniu (ekran i magistrala nie czekają), 24 ikony
   w pamięci naraz.
 - Brak karty, pliku albo błąd odczytu: ikona nie jest rysowana, a próba jej wczytania (i montowania

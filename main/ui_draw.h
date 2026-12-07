@@ -34,12 +34,15 @@
 // A button's icon (at most PNG_ICON_SIZE square, centred on its place, as the RP2350 panel): in a
 // main area corner half way across the quadrant, between the label and the corner band's end (centre
 // this far from the quadrant's side and top / bottom edges); in a side field at its top-left, beside
-// the bracket (place this far from the field's left and top edges), the label then one line under it
+// the bracket (place this far from the field's left and top edges), the label then one line under it;
+// without a label centred in the field (its first columns and last row are dividers)
 #define UI_ICON_CENTRE_X         (UI_CORNER_WIDTH / 2)
 #define UI_ICON_CENTRE_Y         72
 #define UI_SIDE_ICON_LEFT        (UI_SIDE_DIVIDER_WIDTH + UI_CORNER_INSET)
 #define UI_SIDE_ICON_TOP         10 // above the bracket's arm: room for a label line under it
 #define UI_SIDE_ICON_LABEL_LINES 1
+#define UI_SIDE_ICON_CENTRED_LEFT (UI_SIDE_DIVIDER_WIDTH + (UI_SIDE_WIDTH - UI_SIDE_DIVIDER_WIDTH - PNG_ICON_SIZE) / 2)
+#define UI_SIDE_ICON_CENTRED_TOP  ((UI_SIDE_FIELD_SIZE - 1 - PNG_ICON_SIZE) / 2)
 
 // The OLED dots (3x), in the middle of the main area; the bezel around them
 #define UI_OLED_X      (UI_MAIN_CENTRE_X - UI_OLED_WIDTH / 2)
@@ -81,7 +84,7 @@ void ui_draw_background(uint16_t *screen);
 // Slot 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right of the main area, 4..7 the side fields
 // top to bottom: the box at its corner (a main area corner's on to the end of its icon's place, a side
 // field's cut at its divider) with the bracket, the LED (and halo) or the location LED, the press glow
-// and the icon (slot_model->icon_image).
+// and the icon (slot_model->icon_image; a side field's centred when its label is empty).
 ui_rect_t ui_draw_corner(uint16_t *screen, int slot, const ui_slot_model_t *slot_model);
 
 // page 1..pages: a pill, the other pages dots; centred over the OLED.

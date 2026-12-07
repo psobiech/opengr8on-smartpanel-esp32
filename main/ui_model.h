@@ -28,8 +28,9 @@
 // Pixel shift while dimmed / blank: one 1-pixel step around a +-2 pixel square, at most every period
 #define UI_PIXEL_SHIFT_PERIOD_US 120000000ull
 // Press highlight: full while the field is held, fading out this long after the release (as the RP2350
-// panel), in UI_GLOW_STEP steps: a redraw per step, not per refresh
-#define UI_GLOW_FADE_US 260000
+// panel), in UI_GLOW_STEP steps: a redraw per step, not per refresh; a released monostable button's
+// LED fades with it
+#define UI_GLOW_FADE_US PANEL_RELEASE_FADE_US
 #define UI_GLOW_FULL    255
 #define UI_GLOW_STEP    32
 
@@ -51,6 +52,7 @@ typedef struct {
     const icon_t *icon_image;   // its decoded icon, NULL: none (yet); set by ui.c (icons_find), not here
     uint32_t icon_id;           // icon_image's id: an icon loaded into a reused cache place is a change
     led_state_t led;            // flash phase resolved: LEDS_OFF, LEDS_GREEN or LEDS_RED
+    uint8_t led_level;          // 255 lit; a released monostable button's green fades with the glow; 0 off
     bool locate;                // ButtonsLEDMode 1: dim location LED while the LED is off
     uint8_t glow;               // press highlight: UI_GLOW_FULL while held, then a multiple of UI_GLOW_STEP down to 0
 } ui_slot_model_t;

@@ -50,6 +50,7 @@ static void test_link_and_identity(void);
 static void test_temperature(void);
 static void test_corners(void);
 static void test_icons(void);
+static void test_monostable_led_fade(void);
 static void test_oled(void);
 static void test_pages(void);
 static void test_redraw_only_on_change(void);
@@ -87,6 +88,7 @@ int main(void)
     test_temperature();
     test_corners();
     test_icons();
+    test_monostable_led_fade();
     test_oled();
     test_pages();
     test_redraw_only_on_change();
@@ -320,9 +322,37 @@ static void test_corners(void)
     s_test_panel.buttons_led_mode = 1;
 }
 
+// A released monostable button's green LED fades with the glow, over the location LED; full while held.
+static void test_monostable_led_fade(void)
+{
+    const int32_t led_x = UI_MAIN_X + LED_CENTRE; // bottom-left: slot 2, button 2, LED off, location LEDs on
+    const int32_t led_y = HEIGHT - 1 - LED_CENTRE;
+    refresh();
+    render();
+    const uint16_t located = pixel_at(led_x, led_y);
+    panel_touch(&s_test_panel, 2, true, NOW_US - 1000000);
+    refresh();
+    render();
+    const uint16_t held = pixel_at(led_x, led_y);
+    panel_touch(&s_test_panel, 2, false, NOW_US - UI_GLOW_FADE_US / 2);
+    refresh();
+    render();
+    const uint16_t fading = pixel_at(led_x, led_y);
+    check("monostable LED: full green while held, half way through the fade dimmer, still green",
+          green_of(held) > 50 && green_of(fading) < green_of(held) && green_of(fading) > green_of(located) + 8);
+    s_test_panel.slot_release_us[2] = NOW_US - UI_GLOW_FADE_US;
+    refresh();
+    render();
+    check("monostable LED: faded out with the glow, the location LED again", pixel_at(led_x, led_y) == located);
+    s_test_panel.slot_release_us[2] = 0;
+    s_test_panel.monostable_led_until_us[2] = 0;
+    refresh();
+}
+
 // A 20x10 icon, opaque red but its transparent first column, centred on its place: half way across
 // a main area quadrant, 72 px from its top / bottom edge; at a side field's top-left (its 64x64 place
-// 16 px from the field's left edge, 10 px from its top), the label then one line under it.
+// 16 px from the field's left edge, 10 px from its top), the label then one line under it; without a
+// label centred in the field (its place 29 px from the field's left edge, 27 px from its top).
 static void test_icons(void)
 {
     const int32_t side_label_left = UI_SIDE_X + 2 + UI_CORNER_INSET;
@@ -337,6 +367,7 @@ static void test_icons(void)
     strcpy(s_test_panel.icon_a[0], "bulb");
     strcpy(s_test_panel.icon_a[3], "bulb");
     strcpy(s_test_panel.icon_a[12], "bulb");
+    strcpy(s_test_panel.label[12], "Brama");
     s_test_icon_ready = false;
     refresh();
     render();
@@ -374,6 +405,15 @@ static void test_icons(void)
     refresh();
     render();
     check("icons: a new id is a change, drawn again", pixel_at(165, 70) == 0x07e0 && pixel_at(725, 45) == 0x07e0);
+
+    s_test_panel.label[12][0] = '\0';
+    refresh();
+    render();
+    check("icons: a side field without a label, its icon centred in the field",
+          UI_SIDE_ICON_CENTRED_LEFT == 29 && UI_SIDE_ICON_CENTRED_TOP == 27 &&
+              pixel_at(UI_SIDE_X + 29 + 22 + 1, 27 + 27) == 0x07e0 &&
+              green_of(pixel_at(UI_SIDE_X + 29 + 22, 27 + 27)) < 16 &&
+              pixel_at(UI_SIDE_X + 29 + 41, 27 + 36) == 0x07e0 && green_of(pixel_at(725, 45)) < 16);
 
     s_test_panel.icon_a[0][0] = '\0';
     s_test_panel.icon_a[3][0] = '\0';
