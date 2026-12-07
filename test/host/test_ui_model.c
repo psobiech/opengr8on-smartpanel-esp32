@@ -1,9 +1,13 @@
 // Host tests for the UI model (main/ui_model.c, included) with the real panel core: what each
 // field shows on the current page, LED flash phases, the CLU link state, temperature, OLED copy,
-// and labels turned into UTF-8 for the UI font.
+// and labels turned into UTF-8 for the UI font, display sleep phases (blanking on / off, menuconfig
+// bound to a variable here), the pixel shift.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static int s_blank_enabled = 1; // CONFIG_PANEL_DISPLAY_BLANK
+#define CONFIG_PANEL_DISPLAY_BLANK s_blank_enabled
 
 #include "../../main/ui_model.c"
 
@@ -190,6 +194,12 @@ static void test_sleep(panel_t *panel)
     panel->display_on = true;
     check("sleep: awake again once the core wakes the display",
           ui_model_sleep(panel, NOW_US + UI_BLANK_AFTER_US) == UI_AWAKE);
+    panel->display_on = false;
+    s_blank_enabled = 0;
+    check("sleep: blanking off in menuconfig, dimmed for good",
+          ui_model_sleep(panel, NOW_US + 3600ull * 1000000) == UI_DIM);
+    s_blank_enabled = 1;
+    panel->display_on = true;
 }
 
 // One step along the square per period while asleep, none while awake; kept across wake-ups; the

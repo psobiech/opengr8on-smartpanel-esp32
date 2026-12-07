@@ -6,10 +6,10 @@ sibling of opengr8on-smartpanel-rp2350. Plan and status: `TODO.md`.
 - `main/` - firmware entry point (`main.c`: serial number, panel init) and board glue
   (`panel_bus.c`: RS485 / TFBUS link, `ch422g.c`: IO expander on the board I2C bus, `display.c`:
   RGB LCD + LVGL, `ui_model.c`: what the screen shows, `ui.c`: the screen on LVGL, `gt911.c`: touch
-  controller, `touch.c`: fingers → field presses and gestures), `Kconfig.panel` (our menuconfig
-  options, at the root; ESP-IDF's under "Advanced (ESP-IDF)", wired in the root `CMakeLists.txt`,
-  as in the CLU), `idf_component.yml` (managed components: LVGL, esp_lvgl_port;
-  `dependencies.lock` pins them)
+  controller, `touch.c`: fingers → field presses and gestures, `temperature.c`: internal sensor),
+  `Kconfig.panel` (our menuconfig options, at the root; ESP-IDF's under "Advanced (ESP-IDF)", wired
+  in the root `CMakeLists.txt`, as in the CLU), `idf_component.yml` (managed components: LVGL,
+  esp_lvgl_port; `dependencies.lock` pins them)
 - `components/panel_core` - SMART_PANEL_FM_4 TFBUS logic, copied from smartpanel-rp2350 `core/`;
   ESP32-only from here on (no portability requirement)
 - `bootloader_components/rs485_idle` - bootloader hook: RS485 TX high before anything else runs

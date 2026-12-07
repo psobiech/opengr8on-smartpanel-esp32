@@ -28,7 +28,7 @@ LVGL_OBJS := $(patsubst $(LVGL)/src/%.c,$(OUT)/lvgl/%.o,$(shell find $(LVGL)/src
 LVGL_CFLAGS := -std=gnu11 -O1 -g -w -I. -I$(LVGL)
 UI_FONT_OBJS := $(patsubst $(MAIN)/%.c,$(OUT)/fonts/%.o,$(wildcard $(MAIN)/ui_font_*.c))
 
-TESTS := $(addprefix $(OUT)/,test_panel test_bus test_main test_ch422g test_display test_ui_model test_ui test_gt911 test_touch test_rs485_idle)
+TESTS := $(addprefix $(OUT)/,test_panel test_bus test_main test_ch422g test_display test_ui_model test_ui test_gt911 test_touch test_temperature test_rs485_idle)
 
 # The CLU-side parser (clu_proto, from the clu-esp32 submodule) checks every frame the panel sends.
 $(OUT)/test_panel: test_panel.c $(CORE)/panel_core.c $(PROTO)/tfbus_frame.c $(HDRS)
@@ -55,6 +55,9 @@ $(OUT)/test_gt911: test_gt911.c $(MAIN)/gt911.c $(STUBS) $(HDRS)
 
 $(OUT)/test_touch: test_touch.c $(MAIN)/touch.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS)
 	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_touch.c $(MAIN)/ui_model.c $(CORE)/panel_core.c
+
+$(OUT)/test_temperature: test_temperature.c $(MAIN)/temperature.c $(CORE)/panel_core.c $(STUBS) $(HDRS)
+	$(CC) $(CFLAGS) $(FW_INC) -o $@ test_temperature.c $(CORE)/panel_core.c -lm
 
 # The screen rendered by the real LVGL, from the real UI model and panel core.
 $(OUT)/test_ui: test_ui.c $(MAIN)/ui.c $(MAIN)/ui_model.c $(CORE)/panel_core.c $(STUBS) $(HDRS) $(UI_FONT_OBJS) \
@@ -93,6 +96,7 @@ test: $(TESTS)
 	$(OUT)/test_ui
 	$(OUT)/test_gt911
 	$(OUT)/test_touch
+	$(OUT)/test_temperature
 	$(OUT)/test_rs485_idle
 
 clean:

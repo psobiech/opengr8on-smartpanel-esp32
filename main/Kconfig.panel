@@ -9,6 +9,32 @@ config PANEL_SN
         0x0f05e000..0x0f05efff (away from real panels, 0x0f057bxx, and from the RP2350
         panels, 0x0f05f000..0x0f05ffff).
 
+menu "Display sleep"
+
+    config PANEL_DISPLAY_DIM_PERCENT
+        int "Dim level (% darker)"
+        range 0 90
+        default 60
+        help
+            How much darker the screen gets once the CLU's ProximityTimeout has passed without a
+            touch: a black layer over the UI (the backlight cannot be dimmed on this board). The
+            screen stays readable and the buttons keep working.
+
+    config PANEL_DISPLAY_BLANK
+        bool "Blank the display (backlight off) after dimming"
+        default y
+        help
+            Turn the backlight off a while after dimming; a touch wakes it (that touch presses
+            nothing). Off: the display stays dimmed until a touch.
+
+    config PANEL_DISPLAY_BLANK_AFTER_S
+        int "Blank after (s, from the start of dimming)"
+        depends on PANEL_DISPLAY_BLANK
+        range 1 3600
+        default 10
+
+endmenu
+
 menu "Touch"
 
     config PANEL_TOUCH_LEVEL
@@ -26,5 +52,19 @@ menu "Touch"
         default 40
         help
             Signal below which a touch ends; below the touch level.
+
+endmenu
+
+menu "Temperature"
+
+    config PANEL_TEMPERATURE_OFFSET_DECI
+        int "Offset added to the reading (0.1 C)"
+        range -500 500
+        default 199
+        help
+            The ESP32-S3's internal sensor does not read the room: compare with a thermometer next to
+            the panel after ~30 min and enter the difference (e.g. -85 for a reading 8.5 C too high).
+            The default, +19.9 C, was measured on the first board (2026-12-07). The panel never
+            reports below 0 C.
 
 endmenu

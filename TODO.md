@@ -157,6 +157,7 @@ Plan:
   backlight off while blank (the UI owns the backlight now, written only on a change), the whole
   screen in one container shifted by the pixel shift (`ui_model_shift`, kept across wake-ups);
   `touch.c`: the touch that wakes a blank display is swallowed until all fingers are gone for 40 ms.
+  Menuconfig "Display sleep": dim level (% darker, 60), blank on / off (on), blank after (10 s).
   Tests: `test_ui_model.c`, `test_ui.c`, `test_touch.c`, `test_panel.c` (off time).
 - [x] board check (2026-12-07): dim after ProximityTimeout, dark 10 s later, a touch wakes it.
 
@@ -170,8 +171,16 @@ Plan:
   offset.
 - No tap wake: no IMU (see step 10 for a proximity sensor).
 
-### 5. Temperature
+### 5. Temperature — done
 
+- [x] `main/temperature.c` (`test_temperature.c`): internal sensor (-10..80 C range), task on core 1
+  every 1 s, median of the last 5 good samples, -30..85 C else dropped, menuconfig Temperature
+  offset (0.1 C), never below 0 C, a log line every 30 samples (`I temp: raw …`). Started without
+  board IO (on the chip).
+- [x] board check (2026-12-07): shown and reported; offset +19.9 C measured against a thermometer,
+  the menuconfig default.
+
+Plan:
 - ESP32-S3 internal sensor (`driver/temperature_sensor.h`), 1 s, median of 5, -30..85 °C, offset in
   menuconfig. Why: the only sensor on the board. Weakness: it measures the die (load, backlight
   heat); step 10 adds an external sensor option.
@@ -202,12 +211,13 @@ Plan:
 
 - Log tags as the RP2350 panel (`tfbus`, `rs485`, `icons`, `update`, `loop`); longest main-loop step
   reported when ≥ 20 ms.
-- Menuconfig: serial number (done), dim level, blank on/off, touch / leave level, temperature offset.
+- Menuconfig (done): serial number, dim level, blank on/off and delay, touch / leave level,
+  temperature offset.
 - Host tests (done so far): `test_panel.c` for `components/panel_core` (copied from RP2350; CLU
   parser from the `external/clu-esp32` submodule), `test_bus.c` (`main/panel_bus.c`: scripted UART,
   turnaround, chunked reads, UART errors, TX queue, stats), `test_main.c` (SN, start-up order,
   console lines, board IO), `test_ch422g.c` (fake I2C bus), `test_rs485_idle.c` (bootloader hook).
-  Still to come, together with their code: finger handling, GT911 on a fake I2C bus.
+  Later: `test_gt911.c`, `test_touch.c`, `test_ui*.c`, `test_temperature.c`.
 - GitHub Actions (done): `.github/workflows/firmware.yml`, `espressif/esp-idf-ci-action` (v6.1.1)
   build, host tests with the 95% coverage gate, release on `v*` tags: app `.bin` (update) and merged
   image (USB flashing).

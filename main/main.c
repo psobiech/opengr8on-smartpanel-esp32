@@ -8,6 +8,7 @@
 //   display.c   -> RGB LCD and LVGL (core 1)
 //   ui.c        -> the screen: status bar and button fields from the panel state (ui_model.c)
 //   touch.c     -> GT911 fingers (gt911.c) -> field presses and gestures (core 1)
+//   temperature.c -> internal sensor, median of 5, offset -> panel temperature (core 1)
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,6 +23,7 @@
 #include "panel_bus.h"
 #include "panel_core.h"
 #include "sdkconfig.h"
+#include "temperature.h"
 #include "touch.h"
 #include "ui.h"
 
@@ -75,6 +77,10 @@ void app_main(void)
         if (result != ESP_OK) {
             ESP_LOGE(TAG, "touch: %s", esp_err_to_name(result));
         }
+    }
+    esp_err_t temperature_result = temperature_start(&s_panel, panel_lock); // on the chip: no board IO needed
+    if (temperature_result != ESP_OK) {
+        ESP_LOGE(TAG, "temperature: %s", esp_err_to_name(temperature_result));
     }
 }
 

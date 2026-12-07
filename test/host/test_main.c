@@ -1,8 +1,9 @@
 // Host tests for the firmware entry point (main/main.c, included for its static functions) with the
 // real panel core: serial number (menuconfig or derived from the MAC), start-up order, console
-// lines, board IO (I2C bus, CH422G levels), display start, UI, touch, core log levels. The
-// bus (main/panel_bus.c), the expander driver (main/ch422g.c), the display (main/display.c), the UI
-// (main/ui.c) and the touch (main/touch.c) are faked: their own tests cover them.
+// lines, board IO (I2C bus, CH422G levels), display start, UI, touch, temperature, core log levels.
+// The bus (main/panel_bus.c), the expander driver (main/ch422g.c), the display (main/display.c), the
+// UI (main/ui.c), the touch (main/touch.c) and the temperature (main/temperature.c) are faked: their
+// own tests cover them.
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -36,6 +37,9 @@ static esp_err_t s_touch_result = ESP_OK;
 static panel_t *s_touch_panel;
 static SemaphoreHandle_t s_touch_lock;
 static i2c_master_bus_handle_t s_touch_bus;
+static esp_err_t s_temperature_result = ESP_OK;
+static panel_t *s_temperature_panel;
+static SemaphoreHandle_t s_temperature_lock;
 static i2c_master_bus_handle_t s_expander_bus;
 static uint8_t s_expander_outputs;
 
@@ -102,7 +106,9 @@ static void test_app_main(void)
     s_logs[0] = '\0';
     app_main();
     check("app_main: bus held idle first, then lock, bus started, board IO, display, UI, touch",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ui; touch; ") == 0);
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ui; touch; temperature; ") == 0);
+    check("app_main: temperature into the panel, with the lock",
+          s_temperature_panel == &s_panel && s_temperature_lock == FAKE_LOCK);
     check("app_main: touch on the board bus, changes the panel with the lock",
           s_touch_panel == &s_panel && s_touch_lock == FAKE_LOCK && s_touch_bus == FAKE_BUS);
     check("app_main: the UI shows the panel, read with the lock",
@@ -131,7 +137,7 @@ static void test_start_up_errors(void)
     s_bus_result = ESP_FAIL;
     app_main();
     check("I2C bus error: logged, no expander, no display",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ") == 0 &&
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; temperature; ") == 0 &&
               strstr(s_logs, "E main: board IO (I2C, CH422G): ESP_FAIL\n") != NULL);
     s_bus_result = ESP_OK;
 
@@ -140,7 +146,7 @@ static void test_start_up_errors(void)
     s_expander_result = ESP_ERR_TIMEOUT;
     app_main();
     check("expander error: logged, no display",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; ") == 0 &&
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; temperature; ") == 0 &&
               strstr(s_logs, "E main: board IO (I2C, CH422G): ESP_ERR_TIMEOUT\n") != NULL);
     s_expander_result = ESP_OK;
 
@@ -149,7 +155,7 @@ static void test_start_up_errors(void)
     s_display_result = ESP_FAIL;
     app_main();
     check("display error: logged, no UI, backlight off, touch still started",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; touch; ") == 0 &&
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; touch; temperature; ") == 0 &&
               strstr(s_logs, "E main: display: ESP_FAIL\n") != NULL && strstr(s_logs, "board IO") == NULL);
     s_display_result = ESP_OK;
 
@@ -160,6 +166,13 @@ static void test_start_up_errors(void)
     check("touch error: logged, the display unaffected",
           strstr(s_logs, "E main: touch: ESP_ERR_NOT_FOUND\n") != NULL && strstr(s_logs, "E main: display") == NULL);
     s_touch_result = ESP_OK;
+
+    s_calls[0] = '\0';
+    s_logs[0] = '\0';
+    s_temperature_result = ESP_FAIL;
+    app_main();
+    check("temperature error: logged", strstr(s_logs, "E main: temperature: ESP_FAIL\n") != NULL);
+    s_temperature_result = ESP_OK;
 }
 
 static void test_core_log_levels(void)
@@ -227,6 +240,14 @@ void ui_start(panel_t *panel, SemaphoreHandle_t panel_lock)
     strcat(s_calls, "ui; ");
     s_ui_panel = panel;
     s_ui_lock = panel_lock;
+}
+
+esp_err_t temperature_start(panel_t *panel, SemaphoreHandle_t panel_lock)
+{
+    strcat(s_calls, "temperature; ");
+    s_temperature_panel = panel;
+    s_temperature_lock = panel_lock;
+    return s_temperature_result;
 }
 
 esp_err_t touch_start(panel_t *panel, SemaphoreHandle_t panel_lock, i2c_master_bus_handle_t bus)

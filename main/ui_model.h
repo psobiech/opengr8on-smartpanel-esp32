@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "panel_core.h"
+#include "sdkconfig.h"
 
 // A 16-byte label is UTF-8 here: a Latin-1 byte becomes 2 bytes
 #define UI_LABEL_BYTES (2 * 16 + 1)
@@ -14,8 +15,15 @@
 #define UI_ONLINE_POLL_US 2000000
 
 // Display sleep: dimmed once the core turns the display off (ProximityTimeout), blank
-// UI_BLANK_AFTER_US later; a touch or SwitchOnDisplay wakes it (the core).
-#define UI_BLANK_AFTER_US 10000000
+// UI_BLANK_AFTER_US later if blanking is on (menuconfig Display sleep); a touch or SwitchOnDisplay
+// wakes it (the core). A Kconfig bool is undefined when off.
+#ifdef CONFIG_PANEL_DISPLAY_BLANK
+#define UI_BLANK_ENABLED  (CONFIG_PANEL_DISPLAY_BLANK)
+#define UI_BLANK_AFTER_US (CONFIG_PANEL_DISPLAY_BLANK_AFTER_S * 1000000ll)
+#else
+#define UI_BLANK_ENABLED  0
+#define UI_BLANK_AFTER_US 0ll
+#endif
 // Pixel shift while dimmed / blank: one 1-pixel step around a +-2 pixel square, at most every period
 #define UI_PIXEL_SHIFT_PERIOD_US 120000000ull
 

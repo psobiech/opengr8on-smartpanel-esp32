@@ -40,7 +40,7 @@ ui_sleep_t ui_model_sleep(const panel_t *panel, uint64_t now_us)
     if (panel->display_on) {
         return UI_AWAKE;
     }
-    return (int64_t)(now_us - panel->display_off_us) >= UI_BLANK_AFTER_US ? UI_BLANK : UI_DIM;
+    return UI_BLANK_ENABLED && (int64_t)(now_us - panel->display_off_us) >= UI_BLANK_AFTER_US ? UI_BLANK : UI_DIM;
 }
 
 // The path around the square, 1 pixel per step (as the RP2350 panel); the first step leaves the

@@ -69,7 +69,7 @@
 #define COLOR_PAGE_DOT        0x4b5563
 #define COLOR_PAGE_DOT_ACTIVE 0xe8eaed
 #define COLOR_DIM             0x000000
-#define DIM_OPACITY           LV_OPA_60
+#define DIM_OPACITY           (CONFIG_PANEL_DISPLAY_DIM_PERCENT * LV_OPA_COVER / 100) // menuconfig Display sleep
 
 // Montserrat with ASCII, Latin-1 and the Polish letters (tools/gen_fonts.sh): what ui_model_label()
 // lets through
