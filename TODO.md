@@ -232,7 +232,8 @@ Plan:
   16 / 10 px from the field's left / top edge), the label then one line under it. The model carries
   the icon and its id (a new load is a change). Tests: `test_ui.c`, `test_main.c`.
 - [x] board check (2026-12-07): card mounted in SD mode (8 GB), icon loaded and shown.
-- [ ] board check: card pulled out / put back, glow fade still smooth with the wider corner box.
+- [x] board check (2026-12-07): glow fade still smooth with the wider corner box.
+- [ ] board check: card pulled out / put back.
 
 ### 7. Firmware update from the SD card
 
