@@ -1,8 +1,8 @@
 // Host tests for the firmware entry point (main/main.c, included for its static functions) with the
 // real panel core: serial number (menuconfig or derived from the MAC), start-up order, console
-// lines, board IO (I2C bus, CH422G levels), display start, UI, backlight, core log levels. The bus
-// (main/panel_bus.c), the expander driver (main/ch422g.c), the display (main/display.c) and the UI
-// (main/ui.c) are faked: their own tests cover them.
+// lines, board IO (I2C bus, CH422G levels), display start, UI, backlight, touch, core log levels. The
+// bus (main/panel_bus.c), the expander driver (main/ch422g.c), the display (main/display.c), the UI
+// (main/ui.c) and the touch (main/touch.c) are faked: their own tests cover them.
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -34,6 +34,10 @@ static esp_err_t s_backlight_result = ESP_OK;
 static bool s_backlight_on;
 static panel_t *s_ui_panel;
 static SemaphoreHandle_t s_ui_lock;
+static esp_err_t s_touch_result = ESP_OK;
+static panel_t *s_touch_panel;
+static SemaphoreHandle_t s_touch_lock;
+static i2c_master_bus_handle_t s_touch_bus;
 static i2c_master_bus_handle_t s_expander_bus;
 static uint8_t s_expander_outputs;
 
@@ -99,8 +103,10 @@ static void test_app_main(void)
     s_calls[0] = '\0';
     s_logs[0] = '\0';
     app_main();
-    check("app_main: bus held idle first, then lock, bus started, board IO, display, UI, then the backlight",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ui; backlight; ") == 0);
+    check("app_main: bus held idle first, then lock, bus started, board IO, display, UI, backlight, touch",
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ui; backlight; touch; ") == 0);
+    check("app_main: touch on the board bus, changes the panel with the lock",
+          s_touch_panel == &s_panel && s_touch_lock == FAKE_LOCK && s_touch_bus == FAKE_BUS);
     check("app_main: the UI shows the panel, read with the lock, backlight on",
           s_ui_panel == &s_panel && s_ui_lock == FAKE_LOCK && s_backlight_on);
     check("app_main: board I2C on port 0, SDA 8, SCL 9, pull-ups",
@@ -144,8 +150,8 @@ static void test_start_up_errors(void)
     s_logs[0] = '\0';
     s_display_result = ESP_FAIL;
     app_main();
-    check("display error: logged, no UI, backlight off",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ") == 0 &&
+    check("display error: logged, no UI, backlight off, touch still started",
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; touch; ") == 0 &&
               strstr(s_logs, "E main: display: ESP_FAIL\n") != NULL && strstr(s_logs, "board IO") == NULL);
     s_display_result = ESP_OK;
 
@@ -154,9 +160,17 @@ static void test_start_up_errors(void)
     s_backlight_result = ESP_ERR_TIMEOUT;
     app_main();
     check("backlight error: logged",
-          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ui; backlight; ") == 0 &&
+          strcmp(s_calls, "hold_idle; mutex; start; i2c; ch422g; display; ui; backlight; touch; ") == 0 &&
               strstr(s_logs, "E main: display: ESP_ERR_TIMEOUT\n") != NULL);
     s_backlight_result = ESP_OK;
+
+    s_calls[0] = '\0';
+    s_logs[0] = '\0';
+    s_touch_result = ESP_ERR_NOT_FOUND;
+    app_main();
+    check("touch error: logged, the display unaffected",
+          strstr(s_logs, "E main: touch: ESP_ERR_NOT_FOUND\n") != NULL && strstr(s_logs, "E main: display") == NULL);
+    s_touch_result = ESP_OK;
 }
 
 static void test_core_log_levels(void)
@@ -224,6 +238,15 @@ void ui_start(panel_t *panel, SemaphoreHandle_t panel_lock)
     strcat(s_calls, "ui; ");
     s_ui_panel = panel;
     s_ui_lock = panel_lock;
+}
+
+esp_err_t touch_start(panel_t *panel, SemaphoreHandle_t panel_lock, i2c_master_bus_handle_t bus)
+{
+    strcat(s_calls, "touch; ");
+    s_touch_panel = panel;
+    s_touch_lock = panel_lock;
+    s_touch_bus = bus;
+    return s_touch_result;
 }
 
 esp_err_t display_backlight(bool on)

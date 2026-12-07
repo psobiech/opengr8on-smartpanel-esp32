@@ -8,3 +8,23 @@ config PANEL_SN
         TFBUS serial number of the panel. 0: derived from the factory MAC address, in
         0x0f05e000..0x0f05efff (away from real panels, 0x0f057bxx, and from the RP2350
         panels, 0x0f05f000..0x0f05ffff).
+
+menu "Touch"
+
+    config PANEL_TOUCH_LEVEL
+        int "GT911 touch level"
+        range 2 255
+        default 60
+        help
+            Signal a touch needs to start (lower = more sensitive). Written to the GT911, which keeps
+            it, only when it differs. The board ships with 80: light fingertip taps were missed on the
+            RP2350 panel's GT911 at that level.
+
+    config PANEL_TOUCH_LEAVE_LEVEL
+        int "GT911 leave level"
+        range 1 254
+        default 40
+        help
+            Signal below which a touch ends; below the touch level.
+
+endmenu

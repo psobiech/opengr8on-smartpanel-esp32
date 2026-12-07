@@ -98,7 +98,7 @@ scan-out); the UI slice is the check.
   panel lock; labels as UTF-8 for the LVGL font.
 - [x] UI, first slice (`main/ui.c`, `test_ui.c`): status bar (CLU link waiting / addressed / online,
   SN or address, temperature), 4 fields (label, LED green / red, location LED, press highlight);
-  redrawn from the model every 40 ms when it changed (LVGL timer, panel lock inside the LVGL lock).
+  redrawn from the model every 20 ms when it changed (LVGL timer, panel lock inside the LVGL lock).
   Host test renders with the real LVGL (`managed_components/`, `test/host/lv_conf.h`, not counted
   in the coverage) and checks pixels. Fonts: see below.
 - [x] UI layout as the RP2350 panel: fields = the screen's quadrants (LED in the outer corner, label
@@ -120,14 +120,26 @@ scan-out); the UI slice is the check.
   - 128×64 "OLED" from `panel_oled_pixel()` (3× scaled canvas, dot-matrix look): PrintText,
     Draw / DisplayContent, ClearScreen, `! TIMEOUT !`, gesture text,
   - page dots, status bar: CLU link (online / addressed / waiting), address or SN, temperature.
-- Redraw on `panel_t.version` change and LED flash phases, ≤ 25 fps.
+- Redraw on `panel_t.version` change and LED flash phases; LVGL repaints every 16 ms (a press shows within ~40 ms).
 - Polish letters: LVGL font with the Polish glyphs and `°`; the core's ASCII transliteration stays
   only for the 5×7 OLED font.
 - Display / LVGL task on core 1, TFBUS task on core 0. Known ESP32-S3 risk: RGB drift while flash is
   written (OTA, NVS) — `CONFIG_SPIRAM_XIP_FROM_PSRAM`, or display off during the write.
 
-### 3. Touch
+### 3. Touch — done
 
+- [x] `main/gt911.c` (`test_gt911.c`): reset through the CH422G with INT (GPIO4) low → 0x5D, product
+  id, levels written only when different (menuconfig Touch, 60 / 40), polled reports with track ids.
+- [x] `main/touch.c` (`test_touch.c`): the RP2350 finger handling below, task on core 1 every 10 ms;
+  any finger restarts the display countdown (`panel_display_touch`). Started after the display,
+  also when the display failed.
+- [x] latency: a tap is pressed as soon as the finger is gone (only the release waits the 40 ms
+  debounce); UI check every 20 ms, LVGL repaint every 16 ms (`CONFIG_LV_DEF_REFR_PERIOD`). A hold
+  still waits 80 ms (a drag must not press).
+- [x] board check (2026-12-07): GT911 found, coordinates match the screen, taps / holds / swipes
+  work, latency fine after the changes above.
+
+Plan:
 - GT911 over `i2c_master` (address 0x5D: INT low during the CH422G reset), read at 100 Hz or on INT;
   `esp_lcd_touch_gt911` if it exposes the track id per point, else an own reader. GT911 touch / leave
   level rewritten only when different (60 / 40, menuconfig).

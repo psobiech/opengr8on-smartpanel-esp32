@@ -11,14 +11,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "display.h"
 #include "esp_attr.h"
 #include "esp_lvgl_port.h"
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "ui_model.h"
 
-#define SCREEN_WIDTH  800
-#define SCREEN_HEIGHT 480
+#define SCREEN_WIDTH  DISPLAY_H_RES
+#define SCREEN_HEIGHT DISPLAY_V_RES
 
 #define FIELD_GAP     8
 #define FIELD_COLUMNS 2
@@ -31,10 +32,10 @@
 #define LABEL_WIDTH   300 // one line, "..." when longer
 
 // OLED: each panel pixel is a 3x3 cell, a 2x2 dot and a 1-pixel gap (dot-matrix look)
-#define OLED_SCALE  3
+#define OLED_SCALE  UI_OLED_SCALE
 #define OLED_DOT    2
-#define OLED_WIDTH  (OLED_W * OLED_SCALE)
-#define OLED_HEIGHT (OLED_H * OLED_SCALE)
+#define OLED_WIDTH  UI_OLED_WIDTH
+#define OLED_HEIGHT UI_OLED_HEIGHT
 #define OLED_X      ((SCREEN_WIDTH - OLED_WIDTH) / 2)
 #define OLED_Y      ((SCREEN_HEIGHT - OLED_HEIGHT) / 2)
 

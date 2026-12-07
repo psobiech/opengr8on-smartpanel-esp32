@@ -7,8 +7,14 @@
 #include "freertos/semphr.h"
 #include "panel_core.h"
 
-// Panel state checked every UI_REFRESH_MS (at most 25 redraws a second)
-#define UI_REFRESH_MS 40
+// The OLED, 3x scaled, in the middle of the screen: shared with the touch fields (touch.c)
+#define UI_OLED_SCALE  3
+#define UI_OLED_WIDTH  (OLED_W * UI_OLED_SCALE)
+#define UI_OLED_HEIGHT (OLED_H * UI_OLED_SCALE)
+
+// Panel state checked every UI_REFRESH_MS (a redraw only when it changed; LVGL repaints every
+// CONFIG_LV_DEF_REFR_PERIOD, 16 ms): a touch shows within ~40 ms
+#define UI_REFRESH_MS 20
 
 // After display_start(): builds the screen from the current panel state, then an LVGL timer (the
 // LVGL task, core 1) redraws it from the panel, read with panel_lock held.

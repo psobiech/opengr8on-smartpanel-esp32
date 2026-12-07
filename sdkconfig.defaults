@@ -32,3 +32,7 @@ CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
 
 # Large static buffers marked EXT_RAM_BSS_ATTR (the UI's OLED canvas, 144 KB) go to PSRAM.
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# LVGL repaints changed areas every 16 ms (default 33): with main/ui.c's 20 ms check, a press shows
+# within ~40 ms.
+CONFIG_LV_DEF_REFR_PERIOD=16

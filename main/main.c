@@ -7,6 +7,7 @@
 //   ch422g.c    -> IO expander on the I2C bus: touch / LCD reset, backlight, SD CS
 //   display.c   -> RGB LCD and LVGL (core 1)
 //   ui.c        -> the screen: status bar and button fields from the panel state (ui_model.c)
+//   touch.c     -> GT911 fingers (gt911.c) -> field presses and gestures (core 1)
 #include <stddef.h>
 #include <stdint.h>
 
@@ -21,6 +22,7 @@
 #include "panel_bus.h"
 #include "panel_core.h"
 #include "sdkconfig.h"
+#include "touch.h"
 #include "ui.h"
 
 // Derived serial numbers: 0x0f05e000..0x0f05efff, away from the range real panels were seen in
@@ -42,7 +44,7 @@ static const char *TAG = "main";
 static panel_t s_panel;
 
 static uint32_t panel_serial_number(void);
-static esp_err_t board_io_start(void);
+static esp_err_t board_io_start(i2c_master_bus_handle_t *bus);
 static void on_panel_log(panel_log_level_t level, const char *message, void *context);
 
 void app_main(void)
@@ -60,7 +62,8 @@ void app_main(void)
     panel_bus_start(&s_panel, panel_lock);
     // After the bus: the panel answers the CLU whatever happens on the I2C bus or the display. A
     // failure is logged, not fatal: the TFBUS module keeps working headless.
-    if (board_io_start() == ESP_OK) {
+    i2c_master_bus_handle_t board_bus;
+    if (board_io_start(&board_bus) == ESP_OK) {
         esp_err_t result = display_start();
         if (result == ESP_OK) {
             ui_start(&s_panel, panel_lock);
@@ -68,6 +71,10 @@ void app_main(void)
         }
         if (result != ESP_OK) {
             ESP_LOGE(TAG, "display: %s", esp_err_to_name(result));
+        }
+        result = touch_start(&s_panel, panel_lock, board_bus); // also without a display: the fields work blind
+        if (result != ESP_OK) {
+            ESP_LOGE(TAG, "touch: %s", esp_err_to_name(result));
         }
     }
 }
@@ -87,7 +94,7 @@ static uint32_t panel_serial_number(void)
     return PANEL_SN_PREFIX | DERIVED_SN_BLOCK | (hash & DERIVED_SN_MASK);
 }
 
-static esp_err_t board_io_start(void)
+static esp_err_t board_io_start(i2c_master_bus_handle_t *bus)
 {
     const i2c_master_bus_config_t bus_config = {
         .i2c_port = BOARD_I2C_PORT,
@@ -97,10 +104,9 @@ static esp_err_t board_io_start(void)
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
     };
-    i2c_master_bus_handle_t bus;
-    esp_err_t result = i2c_new_master_bus(&bus_config, &bus);
+    esp_err_t result = i2c_new_master_bus(&bus_config, bus);
     if (result == ESP_OK) {
-        result = ch422g_init(bus, BOARD_EXIO_AT_BOOT);
+        result = ch422g_init(*bus, BOARD_EXIO_AT_BOOT);
     }
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "board IO (I2C, CH422G): %s", esp_err_to_name(result));
