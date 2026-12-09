@@ -1,5 +1,7 @@
 # opengr8on-smartpanel-esp32 — emulator Grenton SMART_PANEL_FM_4
 
+Wersja na RP2350 / RP2350 version: [opengr8on-smartpanel-rp2350](https://github.com/psobiech/opengr8on-smartpanel-rp2350)
+
 | Połączony z CLU (przycisk „Rolety” wciśnięty) | Czeka na CLU (bez adresu, strona 2) |
 |---|---|
 | ![Panel połączony z CLU](docs/screenshot_online.png) | ![Panel czekający na CLU](docs/screenshot_waiting.png) |
